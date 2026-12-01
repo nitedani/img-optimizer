@@ -10,7 +10,7 @@ const ENTITY_TAGS = /(?:^|,)\s*(?:W\/)?("[^"]*")(?=\s*(?:,|$))/g;
 // A browser's etag that `load` may be asked with: not empty, and without the `*` wildcard.
 const SOURCE_ETAG = /^[^*]+$/;
 // The scheme and host of a full url string: what follows is its path as written.
-const ORIGIN = /^[a-z][a-z\d+.-]*:\/\/[^/?]*/i;
+const ORIGIN = /^[a-z][a-z\d+.-]*:\/\/[^/?\\]*/i;
 
 export const parseHeaders = (headers: OptimizerInput['headers'] = {}) => {
   const result: Record<string, string> = {};
