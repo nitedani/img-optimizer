@@ -1,5 +1,5 @@
 import { Image, openImage } from './image.js';
-import { LoadedImage } from './types.js';
+import { ImageLoader } from './types.js';
 
 // A redirect still holds memory, so a zero budget keeps none.
 const REDIRECT_BYTES = 64;
@@ -8,18 +8,16 @@ const REDIRECT_BYTES = 64;
 export type Encoded = { data: Buffer } | { redirectTo: number };
 
 /** Reads a source; asked with an etag that is still current, it may leave out the data. */
-export type Load = (
-  etag?: string
-) => LoadedImage | null | Promise<LoadedImage | null>;
-
-/** A source's image as last read, which its variants are encoded from. */
-interface Original {
-  etag: string;
-  image: Image;
-}
+export type Load = (etag?: string) => ReturnType<ImageLoader>;
 
 /** What a read found: without the image when only the etag was needed. */
-type Read = Pick<Original, 'etag'> & Partial<Original>;
+interface Read {
+  etag: string;
+  image?: Image;
+}
+
+/** A source's image as last read, which its variants are encoded from. */
+type Original = Required<Read>;
 
 interface Variant {
   etag: string;
@@ -34,8 +32,9 @@ const touch = <T>(map: Map<string, T>, key: string, value: T) => {
   map.set(key, value);
 };
 
-const keyOf = (source: string, variant: string) =>
-  JSON.stringify([source, variant]);
+/** One key of a source and its variant, or the etag a read asks with: none is mistaken for another pair's. */
+const keyOf = (source: string, part: string | undefined) =>
+  JSON.stringify([source, part]);
 
 /**
  * What an optimizer holds of its images: encoded variants and the originals
@@ -71,7 +70,7 @@ export class ImageCache {
     if (lent && lent.etag === etag) {
       return lent;
     }
-    const key = JSON.stringify([source, etag]);
+    const key = keyOf(source, etag);
     let reading = this.reads.get(key);
     if (!reading) {
       reading = this.readOnce(source, etag, load).finally(() =>
