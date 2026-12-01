@@ -5,10 +5,10 @@ import {
   parseHeaders,
   parseUrl,
   pickFormat,
+  redirectLocation,
   variantTag,
 } from './http.js';
 import {
-  Format,
   OptimizerInput,
   OptimizerOptions,
   PrivateOptimizerResult,
@@ -18,53 +18,36 @@ const BYTES_PER_MB = 1024 * 1024;
 const DEFAULT_SLOT = 'default';
 const MIN_QUALITY = 1;
 const MAX_QUALITY = 100;
-const BAD_REQUEST: Outcome = { status: 400, body: 'Bad request' };
-const NOT_FOUND: Outcome = { status: 404, body: 'Not found' };
+const KEPT_FOR_A_YEAR = 'public, max-age=31536000, immutable';
+const KEPT_FOR_A_DAY = 'private, max-age=86400';
+const REVALIDATED = 'private, no-cache';
+const NO_SNIFF = { 'X-Content-Type-Options': 'nosniff' };
+const PRIVATE_TEXT_HEADERS = {
+  'Content-Type': 'text/plain',
+  'Cache-Control': 'private, no-store',
+  ...NO_SNIFF,
+};
 
-/** The options every optimizer takes, with their defaults filled in. */
-export type Config = Required<
+type Config = Required<
   Pick<OptimizerOptions, 'sizes' | 'cacheSizeMb' | 'formats'>
 > &
   Pick<OptimizerOptions, 'qualities'>;
-
-/** What every request passes in; an optimizer's own input adds to it. */
 type Input = Pick<OptimizerInput, 'url' | 'headers'>;
+type Source = { name: string; load: Load };
+type ResolveSource<I> = (
+  url: URL,
+  headers: Record<string, string>,
+  input: I
+) => Source | string;
 
-/** The image a request names: its name in the cache, and how it is read. */
-export interface Source {
-  name: string;
-  load: Load;
-}
+const privateHeaders = (url: URL, etag: string, variant: string) => ({
+  ETag: `W/${variantTag(etag, variant)}`,
+  'Cache-Control':
+    url.searchParams.get('v') === etag ? KEPT_FOR_A_DAY : REVALIDATED,
+  Vary: 'Accept',
+});
 
-/** What a request came to: its status and body, and what its headers are made of. */
-export type Outcome =
-  | {
-      status: 200;
-      body: Buffer;
-      format: Format['format'];
-      etag: string;
-      tag: string;
-    }
-  | { status: 302; body: ''; width: number; quality: number }
-  | { status: 304; body: null; etag: string; tag: string }
-  | { status: 400 | 404; body: string };
-
-/** What a public and a private optimizer answer differently in. */
-export interface Policy<I> {
-  /** The image a request names, or the body of the 400 that refuses it. */
-  source(url: URL, headers: Record<string, string>, input: I): Source | string;
-  /** Whether a request wider than the image redirects to the image's width, or is answered at it. */
-  redirects: boolean;
-  /** Whether a 304 answers a browser that holds the variant. */
-  revalidates: boolean;
-  /** Whether a failed read or encode rejects, or is logged and answered 400. */
-  rejects: boolean;
-  headers(outcome: Outcome, url: URL): Record<string, string>;
-}
-
-type Variant = NonNullable<ReturnType<typeof pickVariant>>;
-
-/** The variant a width, the Accept header and `?quality=` ask for; none for a quality outside 1 to 100. */
+/** The variant a width, Accept header and `?quality=` ask for; null outside 1 to 100. */
 const pickVariant = (
   { formats, qualities, sizes }: Config,
   width: number,
@@ -80,123 +63,122 @@ const pickVariant = (
   const slot = qualities?.includes(quality) ? quality : DEFAULT_SLOT;
   return {
     format,
-    width,
     quality,
     listed: sizes.includes(width),
     // Names the variant in the cache and, after its source's etag, in its ETag.
-    name: `${format}-${width}-${slot}`,
+    variant: `${format}-${width}-${slot}`,
   };
 };
 
-/** The one path every image takes: the variant asked for, the etag its source is at, then the browser's copy, the cached variant, or a new encode. */
+/** The one path every image takes: validate, check source etag, serve 304/cached variant/encode. */
 export const createPipeline = <I extends Input>(
   config: Config,
-  policy: Policy<I>
+  mode: 'public' | 'private',
+  resolveSource: ResolveSource<I>
 ) => {
+  const isPrivate = mode === 'private';
   const cache = createCache(config.cacheSizeMb * BYTES_PER_MB);
+  const text = (status: number, body: string) => ({
+    status,
+    body,
+    headers: isPrivate ? PRIVATE_TEXT_HEADERS : {},
+  });
 
-  const serve = async (
-    { name, load }: Source,
-    { name: variant, format, width, quality, listed }: Variant,
-    tags: string[]
-  ): Promise<Outcome> => {
-    // An etag the cache or the browser holds lets load answer without the data.
-    let read = await cache.read(
-      name,
-      cache.etag(name, variant) ?? browserEtag(tags, variant),
-      load
-    );
-    if (!read) {
-      return NOT_FOUND;
-    }
-    // Looked up before the 304, which leaves the variant recently used.
-    let encoded = cache.variant(name, variant, read.etag);
-    const tag = variantTag(read.etag, variant);
-    if (tags.includes('*') || tags.includes(tag)) {
-      return { status: 304, body: null, etag: read.etag, tag };
-    }
-    if (!encoded) {
-      // The cache held this etag, but no longer its image: read it whole.
-      read = read.image ? read : await cache.read(name, undefined, load);
-      if (!read) {
-        return NOT_FOUND;
-      }
-      const { etag, image } = read;
-      if (!image) {
-        throw new Error(`load returned no data for ${name}`);
-      }
-      encoded = cache.encode(name, variant, { etag, image }, async () => {
-        if (policy.redirects) {
-          const own = await image.width();
-          if (!listed && width !== own) {
-            return null;
-          }
-          if (width > own) {
-            return own;
-          }
-        }
-        return image.encode(format, width, quality);
-      });
-    }
-    const { etag } = read;
-    const result = await encoded;
-    if (!result) {
-      return BAD_REQUEST;
-    }
-    return typeof result === 'number'
-      ? { status: 302, body: '', width: result, quality }
-      : {
-          status: 200,
-          body: result,
-          format,
-          etag,
-          tag: variantTag(etag, variant),
-        };
-  };
-
-  const outcomeOf = async (
-    url: URL,
-    headers: Record<string, string>,
-    input: I
-  ): Promise<Outcome> => {
+  return async (input: I): Promise<PrivateOptimizerResult> => {
+    const url = parseUrl(input.url);
+    const headers = parseHeaders(input.headers);
     // 0.0.4 refuses a request without a width first, then its source, then its quality.
     const width = parseInt(url.searchParams.get('size') ?? '', 10);
     if (!width) {
-      return BAD_REQUEST;
+      return text(400, 'Bad request');
     }
-    const source = policy.source(url, headers, input);
+    const source = resolveSource(url, headers, input);
     if (typeof source === 'string') {
-      return { status: 400, body: source };
+      return text(400, source);
     }
-    const variant = pickVariant(
+    const picked = pickVariant(
       config,
       width,
       headers['accept'],
       url.searchParams.get('quality')
     );
     // Only a redirect leads to a width outside `sizes`: the image's own.
-    if (!variant || !(variant.listed || policy.redirects)) {
-      return BAD_REQUEST;
+    if (!picked || (!picked.listed && isPrivate)) {
+      return text(400, 'Bad request');
     }
-    const tags = policy.revalidates
-      ? parseEntityTags(headers['if-none-match'])
-      : [];
+    const { variant, format, quality, listed } = picked;
+    const { name, load } = source;
+    const tags = isPrivate ? parseEntityTags(headers['if-none-match']) : [];
     try {
-      return await serve(source, variant, tags);
+      // An etag the cache or the browser holds lets load answer without the data.
+      let read = await cache.read(
+        name,
+        cache.etag(name, variant) ?? browserEtag(tags, variant),
+        load
+      );
+      if (!read) {
+        return text(404, 'Not found');
+      }
+      // Looked up before the 304, which leaves the variant recently used.
+      let encoded = cache.variant(name, variant, read.etag);
+      if (tags.includes('*') || tags.includes(variantTag(read.etag, variant))) {
+        return {
+          status: 304,
+          body: null,
+          headers: privateHeaders(url, read.etag, variant),
+        };
+      }
+      if (!encoded) {
+        // The cache held this etag, but no longer its image: read it whole.
+        read = read.image ? read : await cache.read(name, undefined, load);
+        if (!read) {
+          return text(404, 'Not found');
+        }
+        const { etag, image } = read;
+        if (!image) {
+          throw new Error(`load returned no data for ${name}`);
+        }
+        encoded = cache.encode(name, variant, { etag, image }, async () => {
+          if (!isPrivate) {
+            const own = await image.width();
+            if (!listed && width !== own) {
+              return null;
+            }
+            if (width > own) {
+              return own;
+            }
+          }
+          return image.encode(format, width, quality);
+        });
+      }
+      const result = await encoded;
+      if (result === null) {
+        return text(400, 'Bad request');
+      }
+      if (typeof result === 'number') {
+        return {
+          status: 302,
+          body: '',
+          headers: { Location: redirectLocation(url, result, quality) },
+        };
+      }
+      const responseHeaders = isPrivate
+        ? {
+            ...privateHeaders(url, read.etag, variant),
+            'Content-Type': `image/${format}`,
+            ...NO_SNIFF,
+          }
+        : {
+            'Content-Type': `image/${format}`,
+            'Cache-Control': KEPT_FOR_A_YEAR,
+          };
+      return { status: 200, body: result, headers: responseHeaders };
     } catch (error) {
-      if (policy.rejects) {
+      if (isPrivate) {
         throw error;
       }
       console.error(error);
-      return BAD_REQUEST;
+      return text(400, 'Bad request');
     }
-  };
-
-  return async (input: I): Promise<PrivateOptimizerResult> => {
-    const url = parseUrl(input.url);
-    const headers = parseHeaders(input.headers);
-    const outcome = await outcomeOf(url, headers, input);
-    const { status, body } = outcome;
-    return { status, body, headers: policy.headers(outcome, url) };
   };
 };
