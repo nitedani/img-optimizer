@@ -1,9 +1,7 @@
 import { defu } from 'defu';
 import { ImageCache } from './cache.js';
 import { createPipeline } from './pipeline.js';
-import { privateOptimizer } from './private.js';
-import { publicOptimizer } from './public.js';
-import { parseHeaders, parseUrl } from './http.js';
+import { privatePolicy, publicPolicy } from './policies.js';
 import {
   OptimizerOptions,
   Format,
@@ -39,21 +37,10 @@ export function createOptimizer(options?: OptimizerOptions) {
   const config = defu(options, DEFAULTS);
 
   const cache = new ImageCache(config.cacheSizeMb * BYTES_PER_MB);
-  const pipeline = createPipeline(config, cache);
-  const optimizePublic = publicOptimizer(config, pipeline);
-  const optimizePrivate = privateOptimizer(pipeline);
+  const optimizePublic = createPipeline(config, cache, publicPolicy(config));
+  const optimizePrivate = createPipeline(config, cache, privatePolicy(config));
 
   // A request with a `load` is the app's own; any other is a public `?src=` one.
-  return async (input: OptimizerInput) => {
-    const url = parseUrl(input.url);
-    const headers = input.headers ? parseHeaders(input.headers) : {};
-    const load = input.load ?? config.load;
-    return load
-      ? optimizePrivate(url, headers, load)
-      : optimizePublic(
-          url,
-          headers,
-          input.loadStaticAsset ?? config.loadStaticAsset
-        );
-  };
+  return (input: OptimizerInput) =>
+    input.load ?? config.load ? optimizePrivate(input) : optimizePublic(input);
 }

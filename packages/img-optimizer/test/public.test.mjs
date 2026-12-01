@@ -9,10 +9,10 @@ test('a public answer keeps its headers, and each load answer gets its own', asy
   const optimize = createOptimizer();
   let loads = 0;
   const publicAnswers = await Promise.all(
-    [0, 1].map(() =>
+    ['', '*'].map(ifNoneMatch =>
       optimize({
         url: '/img-optimizer?src=/photo.jpg&size=360',
-        headers: { accept: 'image/webp' },
+        headers: { accept: 'image/webp', 'if-none-match': ifNoneMatch },
         loadStaticAsset: () => {
           loads++;
           return jpeg;
@@ -21,11 +21,15 @@ test('a public answer keeps its headers, and each load answer gets its own', asy
     )
   );
   assert.equal(loads, 1);
+  // A public image has no ETag, so not even `*` is answered 304.
   assert.deepEqual(
-    publicAnswers.map(r => r.headers),
+    publicAnswers.map(({ status, headers }) => ({ status, headers })),
     Array(2).fill({
-      'Content-Type': 'image/webp',
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      status: 200,
+      headers: {
+        'Content-Type': 'image/webp',
+        'Cache-Control': 'public, max-age=31536000, immutable',
+      },
     })
   );
   const store = await photoStore();

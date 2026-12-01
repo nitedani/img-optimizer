@@ -1,26 +1,30 @@
 import { ImageCache, Load } from './cache.js';
-import { browserEtag, browserHas, pickFormat, variantTag } from './http.js';
-import { Config, Format } from './types.js';
+import {
+  browserEtag,
+  browserHas,
+  parseHeaders,
+  parseUrl,
+  pickFormat,
+  variantTag,
+} from './http.js';
+import {
+  Config,
+  Format,
+  OptimizerInput,
+  PrivateOptimizerResult,
+} from './types.js';
 
 const DEFAULT_SLOT = 'default';
 const MIN_QUALITY = 1;
 const MAX_QUALITY = 100;
 
-/** One request for an image, as its lane describes it. */
-export interface ImageRequest {
-  /** Names the image in the cache: no public and private image share one. */
-  source: string;
+/** The image a request names: its name in the cache, and how it is read. */
+export interface Source {
+  name: string;
   load: Load;
-  /** Whether a width wider than the image redirects to the image's own. */
-  redirects: boolean;
-  /** The browser's If-None-Match, when a 304 may answer it. */
-  ifNoneMatch?: string;
-  headers: Record<string, string>;
-  /** Holds `size` and `quality`. */
-  query: URLSearchParams;
 }
 
-/** What a request came to, for its lane to put its headers on. */
+/** What a request came to: its status and body, and what its headers are made of. */
 export type Outcome =
   | {
       status: 200;
@@ -29,32 +33,54 @@ export type Outcome =
       etag: string;
       tag: string;
     }
-  | { status: 302; width: number; quality: number }
-  | { status: 304; etag: string; tag: string }
-  | { status: 400 | 404 };
+  | { status: 302; body: ''; width: number; quality: number }
+  | { status: 304; body: null; etag: string; tag: string }
+  | { status: 400 | 404; body: string };
 
-export type Pipeline = (request: ImageRequest) => Promise<Outcome>;
+/** What a public and a private image are answered differently in. */
+export interface Policy {
+  /** The image a request names, or the body of the 400 that refuses it. */
+  source(
+    url: URL,
+    headers: Record<string, string>,
+    input: OptimizerInput
+  ): Source | string;
+  /** Whether a request wider than the image redirects to the image's width, or is answered at it. */
+  redirects: boolean;
+  /** Whether a 304 answers a browser that holds the variant. */
+  revalidates: boolean;
+  /** Whether a failed read or encode rejects, or is logged and answered 400. */
+  rejects: boolean;
+  headers(outcome: Outcome, url: URL): Record<string, string>;
+}
 
-// Omitted and unlisted qualities share a slot, bounding a ?quality= sweep.
-const pickEncoding = (
-  { formats, qualities }: Config,
-  headers: Record<string, string>,
-  requestedQuality: string | null
+type Variant = NonNullable<ReturnType<typeof pickVariant>>;
+
+const BAD_REQUEST: Outcome = { status: 400, body: 'Bad request' };
+const NOT_FOUND: Outcome = { status: 404, body: 'Not found' };
+
+/** The variant a width, the Accept header and `?quality=` ask for; none for a quality outside 1 to 100. */
+const pickVariant = (
+  { formats, qualities, sizes }: Config,
+  width: number,
+  accept: string | undefined,
+  askedQuality: string | null
 ) => {
-  const { format, quality: defaultQuality } = pickFormat(
-    formats,
-    headers['accept']
-  );
-  const quality = requestedQuality
-    ? parseInt(requestedQuality, 10)
-    : defaultQuality;
+  const { format, quality: defaultQuality } = pickFormat(formats, accept);
+  const quality = askedQuality ? parseInt(askedQuality, 10) : defaultQuality;
   if (!(quality >= MIN_QUALITY && quality <= MAX_QUALITY)) {
     return null;
   }
-  const qualityKey = qualities?.includes(quality)
-    ? String(quality)
-    : DEFAULT_SLOT;
-  return { format, quality, qualityKey };
+  // Omitted and unlisted qualities share a slot, bounding a ?quality= sweep.
+  const slot = qualities?.includes(quality) ? quality : DEFAULT_SLOT;
+  return {
+    format,
+    width,
+    quality,
+    listed: sizes.includes(width),
+    // Names the variant in the cache and, after its source's etag, in its ETag.
+    name: `${format}-${width}-${slot}`,
+  };
 };
 
 /**
@@ -62,47 +88,43 @@ const pickEncoding = (
  * source is at, then the browser's copy, the cached variant, or a new encode
  * of the original.
  */
-export const createPipeline =
-  (config: Config, cache: ImageCache): Pipeline =>
-  async ({ source, load, redirects, ifNoneMatch, headers, query }) => {
-    const width = parseInt(query.get('size') ?? '', 10);
-    const listed = config.sizes.includes(width);
-    const encoding = pickEncoding(config, headers, query.get('quality'));
-    // Only a redirect leads to a width outside `sizes`: the image's own.
-    if (!encoding || !width || !(listed || redirects)) {
-      return { status: 400 };
-    }
-    const { format, quality, qualityKey } = encoding;
-    // Names the variant in the cache and, after its source's etag, in its ETag.
-    const variant = `${format}-${width}-${qualityKey}`;
-
+export const createPipeline = (
+  config: Config,
+  cache: ImageCache,
+  policy: Policy
+) => {
+  const serve = async (
+    { name, load }: Source,
+    { name: variant, format, width, quality, listed }: Variant,
+    ifNoneMatch: string | undefined
+  ): Promise<Outcome> => {
     // An etag the cache or the browser holds lets load answer without the data.
     let read = await cache.read(
-      source,
-      cache.etag(source, variant) ?? browserEtag(ifNoneMatch, variant),
+      name,
+      cache.etag(name, variant) ?? browserEtag(ifNoneMatch, variant),
       load
     );
     if (!read) {
-      return { status: 404 };
+      return NOT_FOUND;
     }
     // Looked up before the 304, which leaves the variant recently used.
-    let encoded = cache.variant(source, variant, read.etag);
+    let encoded = cache.variant(name, variant, read.etag);
     const tag = variantTag(read.etag, variant);
     if (browserHas(ifNoneMatch, tag)) {
-      return { status: 304, etag: read.etag, tag };
+      return { status: 304, body: null, etag: read.etag, tag };
     }
     if (!encoded) {
       // The cache held this etag, but no longer its image: read it whole.
-      read = read.image ? read : await cache.read(source, undefined, load);
+      read = read.image ? read : await cache.read(name, undefined, load);
       if (!read) {
-        return { status: 404 };
+        return NOT_FOUND;
       }
       const { etag, image } = read;
       if (!image) {
-        throw new Error(`load returned no data for ${source}`);
+        throw new Error(`load returned no data for ${name}`);
       }
-      encoded = cache.encode(source, variant, { etag, image }, async () => {
-        if (redirects) {
+      encoded = cache.encode(name, variant, { etag, image }, async () => {
+        if (policy.redirects) {
           const own = await image.width();
           if (!listed && width !== own) {
             return null;
@@ -117,7 +139,7 @@ export const createPipeline =
     const { etag } = read;
     const result = await encoded;
     if (!result) {
-      return { status: 400 };
+      return BAD_REQUEST;
     }
     return 'data' in result
       ? {
@@ -127,5 +149,52 @@ export const createPipeline =
           etag,
           tag: variantTag(etag, variant),
         }
-      : { status: 302, width: result.redirectTo, quality };
+      : { status: 302, body: '', width: result.redirectTo, quality };
   };
+
+  const outcomeOf = async (
+    url: URL,
+    headers: Record<string, string>,
+    input: OptimizerInput
+  ): Promise<Outcome> => {
+    // 0.0.4 refuses a request without a width first, then its source, then its quality.
+    const width = parseInt(url.searchParams.get('size') ?? '', 10);
+    if (!width) {
+      return BAD_REQUEST;
+    }
+    const source = policy.source(url, headers, input);
+    if (typeof source === 'string') {
+      return { status: 400, body: source };
+    }
+    const variant = pickVariant(
+      config,
+      width,
+      headers['accept'],
+      url.searchParams.get('quality')
+    );
+    // Only a redirect leads to a width outside `sizes`: the image's own.
+    if (!variant || !(variant.listed || policy.redirects)) {
+      return BAD_REQUEST;
+    }
+    const ifNoneMatch = policy.revalidates
+      ? headers['if-none-match']
+      : undefined;
+    try {
+      return await serve(source, variant, ifNoneMatch);
+    } catch (error) {
+      if (policy.rejects) {
+        throw error;
+      }
+      console.error(error);
+      return BAD_REQUEST;
+    }
+  };
+
+  return async (input: OptimizerInput): Promise<PrivateOptimizerResult> => {
+    const url = parseUrl(input.url);
+    const headers = input.headers ? parseHeaders(input.headers) : {};
+    const outcome = await outcomeOf(url, headers, input);
+    const { status, body } = outcome;
+    return { status, body, headers: policy.headers(outcome, url) };
+  };
+};
