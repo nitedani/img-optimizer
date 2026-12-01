@@ -1,9 +1,10 @@
 import { loadBuffer } from './loadBuffer.js';
 import { Pipeline } from './pipeline.js';
-import { parseRequest } from './request.js';
+import { parsePort } from './request.js';
 import { Config, OptimizerResult, StaticAssetLoader } from './types.js';
 
 const CACHE_CONTROL = 'public, max-age=31536000, immutable';
+const HTTPS_PORT = 443;
 // Two leading slashes would send the redirect to another host.
 const LEADING_SLASHES = /^\/+/;
 
@@ -20,29 +21,33 @@ const badRequest = (body = 'Bad request'): OptimizerResult => ({
 export const publicOptimizer =
   (config: Config, pipeline: Pipeline) =>
   async (
-    requestUrl: string | URL,
+    url: URL,
     headers: Record<string, string>,
     loadStaticAsset: StaticAssetLoader | undefined
   ): Promise<OptimizerResult> => {
-    const { pathname, port, src, size, url, query } = parseRequest(
-      requestUrl,
-      headers
-    );
-
-    if (!src || !size || !url) {
+    const { pathname, searchParams: query } = url;
+    const src = query.get('src');
+    if (!src || !parseInt(query.get('size') ?? '', 10)) {
       return badRequest();
     }
+    // A path is the app's own image, on the request's host and port.
+    const host = headers['host'] || url.host;
+    const splitHost = host?.split(':');
+    const portFromHost = splitHost?.length === 2 ? splitHost[1] : undefined;
+    const port = parsePort(url.port || portFromHost || process.env.PORT);
+    const protocol = port === HTTPS_PORT ? 'https://' : 'http://';
+    const { hostname } = new URL(
+      src.startsWith('/') ? protocol + host + src : src
+    );
 
     const allowedDomains = config.domains;
 
     if (allowedDomains !== true) {
       const isAllowed =
         Array.isArray(allowedDomains) &&
-        allowedDomains.some(domain => url.hostname.endsWith(domain));
+        allowedDomains.some(domain => hostname.endsWith(domain));
       if (!isAllowed) {
-        return badRequest(
-          `Bad request, the domain ${url.hostname} is not allowed`
-        );
+        return badRequest(`Bad request, the domain ${hostname} is not allowed`);
       }
     }
 

@@ -3,7 +3,7 @@ import { ImageCache } from './cache.js';
 import { createPipeline } from './pipeline.js';
 import { privateOptimizer } from './private.js';
 import { publicOptimizer } from './public.js';
-import { parseHeaders } from './request.js';
+import { parseHeaders, parseUrl } from './request.js';
 import {
   OptimizerOptions,
   Format,
@@ -45,12 +45,13 @@ export function createOptimizer(options?: OptimizerOptions) {
 
   // A request with a `load` is the app's own; any other is a public `?src=` one.
   return async (input: OptimizerInput) => {
+    const url = parseUrl(input.url);
     const headers = input.headers ? parseHeaders(input.headers) : {};
     const load = input.load ?? config.load;
     return load
-      ? optimizePrivate(input.url, headers, load)
+      ? optimizePrivate(url, headers, load)
       : optimizePublic(
-          input.url,
+          url,
           headers,
           input.loadStaticAsset ?? config.loadStaticAsset
         );

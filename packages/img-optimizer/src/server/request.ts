@@ -1,12 +1,5 @@
-import { Config } from './types.js';
-
 // The port of an absolute URL whose host has a dotted name.
 const ABSOLUTE_URL_PORT = /^[A-Z]+?:\/\/[A-Z\d\.-]{2,}\.[A-Z]{2,}:(\d{2,5})?/i;
-const HTTPS_PORT = 443;
-const DEFAULT_ACCEPT = 'webp';
-const DEFAULT_SLOT = 'default';
-const MIN_QUALITY = 1;
-const MAX_QUALITY = 100;
 
 export const parseHeaders = (
   headers: Record<string, string | string[] | undefined> | Headers
@@ -32,7 +25,7 @@ export const parseHeaders = (
   return result;
 };
 
-const parsePort = (port: string | number | undefined) =>
+export const parsePort = (port: string | number | undefined) =>
   typeof port === 'string' ? parseInt(port, 10) : port;
 
 export const parseUrl = (url: string | URL) => {
@@ -52,55 +45,4 @@ export const parseUrl = (url: string | URL) => {
   );
 
   return parsedUrl;
-};
-
-export const parseRequest = (
-  url: string | URL,
-  headers: Record<string, string>
-) => {
-  const parsedOriginalUrl = parseUrl(url);
-  const host = headers['host'] || parsedOriginalUrl.host;
-  const splitHost = host?.split(':');
-  const portFromHost = splitHost?.length === 2 ? splitHost[1] : undefined;
-  const port = parsePort(
-    parsedOriginalUrl.port || portFromHost || process.env.PORT
-  );
-
-  const protocol = port === HTTPS_PORT ? 'https://' : 'http://';
-
-  const src = parsedOriginalUrl.searchParams.get('src');
-  const sizeStr = parsedOriginalUrl.searchParams.get('size');
-
-  const srcUrl =
-    src && new URL(src.startsWith('/') ? protocol + host + src : src);
-
-  return {
-    url: srcUrl || undefined,
-    pathname: parsedOriginalUrl.pathname,
-    port,
-    src,
-    size: sizeStr ? parseInt(sizeStr, 10) : undefined,
-    query: parsedOriginalUrl.searchParams,
-  };
-};
-
-// Omitted and unlisted qualities share a slot, bounding a ?quality= sweep.
-export const pickEncoding = (
-  { formats, qualities }: Config,
-  headers: Record<string, string>,
-  requestedQuality: string | null
-) => {
-  const accept = headers['accept'] ?? DEFAULT_ACCEPT;
-  const { format, quality: defaultQuality } =
-    formats.find(f => accept.includes(f.format)) || formats[0];
-  const quality = requestedQuality
-    ? parseInt(requestedQuality, 10)
-    : defaultQuality;
-  if (!(quality >= MIN_QUALITY && quality <= MAX_QUALITY)) {
-    return null;
-  }
-  const qualityKey = qualities?.includes(quality)
-    ? String(quality)
-    : DEFAULT_SLOT;
-  return { format, quality, qualityKey };
 };

@@ -1,5 +1,4 @@
 import { Pipeline } from './pipeline.js';
-import { parseUrl } from './request.js';
 import { ImageLoader, PrivateOptimizerResult } from './types.js';
 
 const REVALIDATED = 'private, no-cache';
@@ -24,11 +23,11 @@ const textAnswer = (status: number, body: string) => ({
 export const privateOptimizer =
   (pipeline: Pipeline) =>
   async (
-    url: string | URL,
+    url: URL,
     headers: Record<string, string>,
     load: ImageLoader
   ): Promise<PrivateOptimizerResult> => {
-    const { pathname: src, searchParams } = parseUrl(url);
+    const { pathname: src, searchParams } = url;
     const answer = await pipeline({
       source: JSON.stringify(['private', src]),
       load: etag => load(src, etag),

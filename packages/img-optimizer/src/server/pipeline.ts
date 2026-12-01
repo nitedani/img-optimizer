@@ -1,7 +1,11 @@
 import { ImageCache, Load } from './cache.js';
 import { browserEtag, browserHas, variantTag } from './etag.js';
-import { pickEncoding } from './request.js';
 import { Config, Format } from './types.js';
+
+const DEFAULT_ACCEPT = 'webp';
+const DEFAULT_SLOT = 'default';
+const MIN_QUALITY = 1;
+const MAX_QUALITY = 100;
 
 /** One request for an image, as its lane describes it. */
 export interface ImageRequest {
@@ -31,6 +35,27 @@ export type Outcome =
   | { status: 400 | 404 };
 
 export type Pipeline = (request: ImageRequest) => Promise<Outcome>;
+
+// Omitted and unlisted qualities share a slot, bounding a ?quality= sweep.
+const pickEncoding = (
+  { formats, qualities }: Config,
+  headers: Record<string, string>,
+  requestedQuality: string | null
+) => {
+  const accept = headers['accept'] ?? DEFAULT_ACCEPT;
+  const { format, quality: defaultQuality } =
+    formats.find(f => accept.includes(f.format)) || formats[0];
+  const quality = requestedQuality
+    ? parseInt(requestedQuality, 10)
+    : defaultQuality;
+  if (!(quality >= MIN_QUALITY && quality <= MAX_QUALITY)) {
+    return null;
+  }
+  const qualityKey = qualities?.includes(quality)
+    ? String(quality)
+    : DEFAULT_SLOT;
+  return { format, quality, qualityKey };
+};
 
 /**
  * The one path every image takes: which variant is asked for, which etag its
