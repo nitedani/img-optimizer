@@ -1,6 +1,7 @@
-import { StaticAssetLoader } from './types.js';
 import got from 'got';
+import { StaticAssetLoader } from './types.js';
 
+/** A public image's bytes: a URL is fetched; a path is read by `loadStaticAsset`, else fetched from the app on `port`. */
 export const loadBuffer = async ({
   src,
   headers,
@@ -8,34 +9,26 @@ export const loadBuffer = async ({
   port,
 }: {
   src: string;
-  headers?: HeadersInit;
+  headers?: Record<string, string>;
   loadStaticAsset?: StaticAssetLoader;
   port?: number;
 }) => {
-  const isLocal = src.startsWith('/');
-
-  if (isLocal) {
-    if (!loadStaticAsset) {
-      if (port) {
-        const _headers = {};
-        if (headers?.['cookie']) {
-          _headers['cookie'] = headers['cookie'];
-        }
-        try {
-          const res = await got('http://localhost:' + port + src, {
-            headers: _headers,
-          });
-          return res.rawBody;
-        } catch (error) {}
-      }
-      throw new Error(
-        'asset discovery failed, loadStaticAsset is required for local files'
-      );
-    }
-
+  if (!src.startsWith('/')) {
+    return (await got(src)).rawBody;
+  }
+  if (loadStaticAsset) {
     return loadStaticAsset(src);
   }
-
-  const res = await got(src);
-  return res.rawBody;
+  if (port) {
+    const cookie = headers?.cookie;
+    try {
+      const res = await got(`http://localhost:${port}${src}`, {
+        headers: cookie ? { cookie } : {},
+      });
+      return res.rawBody;
+    } catch (error) {}
+  }
+  throw new Error(
+    'asset discovery failed, loadStaticAsset is required for local files'
+  );
 };
