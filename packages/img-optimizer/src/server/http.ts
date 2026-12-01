@@ -13,7 +13,7 @@ const SOURCE_ETAG = /^[^*]+$/;
 export const parseHeaders = (headers: OptimizerInput['headers'] = {}) => {
   const result: Record<string, string> = {};
   const add = (value: string | string[] | undefined, key: string) => {
-    result[key.toLowerCase()] = (Array.isArray(value) ? value[0] : value) || '';
+    result[key] = (Array.isArray(value) ? value[0] : value) || '';
   };
   if (typeof headers.forEach === 'function') {
     headers.forEach(add);

@@ -85,7 +85,7 @@ test('a tag the browser kept is answered 304 without the image, even on a cold c
   const store = photoStore();
   const cold = ifNoneMatch =>
     get(store.optimizer(), url(5), {
-      headers: { Accept: 'image/webp', 'If-None-Match': ifNoneMatch },
+      headers: { 'if-none-match': ifNoneMatch },
     });
   const kept = await cold(TAG);
   assert.deepEqual([kept.status, kept.body], [304, null]);
