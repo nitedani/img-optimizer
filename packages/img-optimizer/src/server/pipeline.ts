@@ -18,6 +18,8 @@ const BYTES_PER_MB = 1024 * 1024;
 const DEFAULT_SLOT = 'default';
 const MIN_QUALITY = 1;
 const MAX_QUALITY = 100;
+const BAD_REQUEST: Outcome = { status: 400, body: 'Bad request' };
+const NOT_FOUND: Outcome = { status: 404, body: 'Not found' };
 
 /** The options every optimizer takes, with their defaults filled in. */
 export type Config = Required<
@@ -61,9 +63,6 @@ export interface Policy<I> {
 }
 
 type Variant = NonNullable<ReturnType<typeof pickVariant>>;
-
-const BAD_REQUEST: Outcome = { status: 400, body: 'Bad request' };
-const NOT_FOUND: Outcome = { status: 404, body: 'Not found' };
 
 /** The variant a width, the Accept header and `?quality=` ask for; none for a quality outside 1 to 100. */
 const pickVariant = (
