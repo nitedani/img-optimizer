@@ -91,6 +91,12 @@ test('a request without src or size, with a url or src that is no URL, or for a 
   assert.deepEqual(loadStaticAsset.reads, []);
 });
 
+test('header names are read as given, as in 0.0.4, so a capitalised Host is not the domain checked', async () => {
+  const optimize = createOptimizer({ loadStaticAsset: assets(BLUE) });
+  const headers = { Host: 'app.example.com' };
+  assert.equal((await get(optimize, url(640), { headers })).status, 200);
+});
+
 test("a wider request redirects to the image's width, keeping its path, src and quality", async () => {
   const optimize = createOptimizer({ loadStaticAsset: assets(BLUE) });
   const q = '?src=/photo.jpg&size=1600';
