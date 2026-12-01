@@ -20,13 +20,12 @@ export const loadBuffer = async ({
     return loadStaticAsset(src);
   }
   if (port) {
-    const cookie = headers?.cookie;
     try {
       const res = await got(`http://localhost:${port}${src}`, {
-        headers: cookie ? { cookie } : {},
+        headers: headers?.cookie ? { cookie: headers.cookie } : {},
       });
       return res.rawBody;
-    } catch (error) {}
+    } catch {}
   }
   throw new Error(
     'asset discovery failed, loadStaticAsset is required for local files'

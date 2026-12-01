@@ -1,4 +1,4 @@
-import { Format } from './types.js';
+import { Format, OptimizerInput } from './types.js';
 
 const LOCALHOST = 'http://localhost';
 // A request without an Accept header is answered as one that accepts webp.
@@ -10,9 +10,7 @@ const ENTITY_TAGS = /(?:^|,)\s*(?:W\/)?("[^"]*")(?=\s*(?:,|$))/g;
 // A browser's etag that `load` may be asked with: not empty, and without the `*` wildcard.
 const SOURCE_ETAG = /^[^*]+$/;
 
-export const parseHeaders = (
-  headers: Record<string, string | string[] | undefined> | Headers = {}
-): Record<string, string> => {
+export const parseHeaders = (headers: OptimizerInput['headers'] = {}) => {
   const result: Record<string, string> = {};
   const add = (value: string | string[] | undefined, key: string) => {
     result[key.toLowerCase()] = (Array.isArray(value) ? value[0] : value) || '';
@@ -20,9 +18,7 @@ export const parseHeaders = (
   if (typeof headers.forEach === 'function') {
     headers.forEach(add);
   } else {
-    for (const [key, value] of Object.entries(headers)) {
-      add(value, key);
-    }
+    Object.entries(headers).forEach(([key, value]) => add(value, key));
   }
   return result;
 };

@@ -37,14 +37,12 @@ export const createOptimizer = (options?: OptimizerOptions) => {
       const { hostname } = new URL(
         src.startsWith('/') ? `http://${host}${src}` : src
       );
-      const allowedDomains = config.domains;
-      if (allowedDomains !== true) {
-        const isAllowed =
-          Array.isArray(allowedDomains) &&
-          allowedDomains.some(domain => hostname.endsWith(domain));
-        if (!isAllowed) {
-          return `Bad request, the domain ${hostname} is not allowed`;
-        }
+      const { domains } = config;
+      if (
+        domains !== true &&
+        (!Array.isArray(domains) || !domains.some(d => hostname.endsWith(d)))
+      ) {
+        return `Bad request, the domain ${hostname} is not allowed`;
       }
       const loadStaticAsset = input.loadStaticAsset ?? config.loadStaticAsset;
       return {

@@ -31,8 +31,9 @@ export interface OptimizerOptions {
   domains?: string[] | true;
 }
 
-export interface OptimizerResult {
-  body: string | Buffer;
+export interface OptimizerResult<Body = string | Buffer> {
+  /** null on a 304; treat a returned Buffer as read-only. */
+  body: Body;
   headers: Record<string, string>;
   status: number;
 }
@@ -55,7 +56,4 @@ export interface PrivateOptimizerInput
   load?: ImageLoader;
 }
 
-export interface PrivateOptimizerResult extends Omit<OptimizerResult, 'body'> {
-  /** null on a 304; treat a returned Buffer as read-only. */
-  body: string | Buffer | null;
-}
+export type PrivateOptimizerResult = OptimizerResult<string | Buffer | null>;
