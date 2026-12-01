@@ -53,11 +53,10 @@ export const privateOptimizer = (config: Config, cache: ImageCache) => {
       return textAnswer(400, 'Bad request');
     }
     const { format, quality, qualityKey } = encoding;
-    const key = JSON.stringify(['private', src, format, size, qualityKey]);
+    // Names the variant in the cache and, after its source's etag, in its ETag.
+    const variant = `${format}-${size}-${qualityKey}`;
+    const key = JSON.stringify(['private', src, variant]);
     const ifNoneMatch = headers['if-none-match'];
-    // A variant's tag names the quality it was encoded at, which a shared slot may hold.
-    const tagOf = (etag: string) =>
-      variantTag(etag, format, size, cache.quality(key, etag) ?? quality);
 
     const originalKey = JSON.stringify(['private', src]);
     const original = cache.original<Required<Source>>(originalKey);
@@ -92,9 +91,7 @@ export const privateOptimizer = (config: Config, cache: ImageCache) => {
     try {
       // An etag the cache or the browser holds lets load answer without the data.
       let source = await loadOnce(
-        original?.etag ??
-          cache.etag(key) ??
-          browserEtag(ifNoneMatch, format, size, quality)
+        original?.etag ?? cache.etag(key) ?? browserEtag(ifNoneMatch, variant)
       );
       if (!source) {
         return textAnswer(404, 'Not found');
@@ -104,7 +101,7 @@ export const privateOptimizer = (config: Config, cache: ImageCache) => {
       if (
         !image &&
         cache.etag(key) !== source.etag &&
-        !browserHas(ifNoneMatch, tagOf(source.etag))
+        !browserHas(ifNoneMatch, variantTag(source.etag, variant))
       ) {
         source = await loadOnce();
         if (!source) {
@@ -116,13 +113,14 @@ export const privateOptimizer = (config: Config, cache: ImageCache) => {
         image = source.image;
       }
       const { etag } = source;
+      const tag = variantTag(etag, variant);
       const answerHeaders: Record<string, string> = {
-        ETag: `W/${tagOf(etag)}`,
+        ETag: `W/${tag}`,
         'Cache-Control':
           searchParams.get('v') === etag ? KEPT_FOR_A_DAY : REVALIDATED,
         Vary: 'Accept',
       };
-      if (browserHas(ifNoneMatch, tagOf(etag))) {
+      if (browserHas(ifNoneMatch, tag)) {
         cache.touchVariant(key, etag);
         // Replaces a stale original, so the next revalidation passes this etag.
         if (image) {
@@ -131,7 +129,7 @@ export const privateOptimizer = (config: Config, cache: ImageCache) => {
         return { status: 304, body: null, headers: answerHeaders };
       }
       // With no image the variant is cached still: nothing awaited since the check.
-      const variant = await cache.variant(key, etag, quality, async () => ({
+      const encoded = await cache.variant(key, etag, async () => ({
         data: await image!.encode(format, size, quality),
       }));
       // Kept in the space the variants leave, so only once this one is counted.
@@ -140,7 +138,7 @@ export const privateOptimizer = (config: Config, cache: ImageCache) => {
       }
       return {
         status: 200,
-        body: variant.data,
+        body: encoded.data,
         headers: {
           ...answerHeaders,
           'Content-Type': `image/${format}`,

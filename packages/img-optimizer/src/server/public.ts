@@ -104,7 +104,6 @@ export const publicOptimizer = (config: Config, cache: ImageCache) => {
       image = await cache.variant(
         JSON.stringify(['public', src, format, size, qualityKey]),
         '',
-        quality,
         sizeImage
       );
       // Kept in the space the variants leave, so only once this one is counted.

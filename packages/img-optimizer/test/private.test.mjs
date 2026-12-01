@@ -22,7 +22,7 @@ test('load serves the image at the pathname, given as an option or per call', as
     assert.equal(first.status, 200, via);
     assert.deepEqual(first.headers, {
       'Content-Type': 'image/webp',
-      ETag: 'W/"v1-webp-640-65"',
+      ETag: 'W/"v1-webp-640-default"',
       'Cache-Control': 'private, no-cache',
       Vary: 'Accept',
       'X-Content-Type-Options': 'nosniff',
@@ -34,11 +34,11 @@ test('load serves the image at the pathname, given as an option or per call', as
       [200, 'private, max-age=86400']
     );
     const notModified = await request('size=640', {
-      'if-none-match': 'W/"v1-webp-640-65"',
+      'if-none-match': 'W/"v1-webp-640-default"',
     });
     assert.deepEqual(
       [notModified.status, notModified.body, notModified.headers.ETag],
-      [304, null, 'W/"v1-webp-640-65"']
+      [304, null, 'W/"v1-webp-640-default"']
     );
     const response = new Response(notModified.body, notModified);
     assert.equal(response.status, 304);
@@ -46,11 +46,11 @@ test('load serves the image at the pathname, given as an option or per call', as
     store.etag = 'v2';
     store.data = await solidJpeg(1200, 800, 'red');
     const replaced = await request('size=640', {
-      'if-none-match': 'W/"v1-webp-640-65"',
+      'if-none-match': 'W/"v1-webp-640-default"',
     });
     assert.deepEqual(
       [replaced.status, replaced.headers.ETag],
-      [200, 'W/"v2-webp-640-65"']
+      [200, 'W/"v2-webp-640-default"']
     );
     assert.notDeepEqual(replaced.body, first.body);
 
@@ -87,7 +87,7 @@ test('an ETag the browser kept answers 304 without encoding, even on a cold cach
       url: `/photos/5/image?size=${size}`,
       headers: { Accept: 'image/webp', 'If-None-Match': ifNoneMatch },
     });
-  const cold = await request(640, 'W/"v1-webp-640-65"');
+  const cold = await request(640, 'W/"v1-webp-640-default"');
   assert.deepEqual([cold.status, cold.body], [304, null]);
   assert.deepEqual(store.calls, [['/photos/5/image', 'v1']]);
   assert.equal(encodes.mock.callCount(), 0);
@@ -95,18 +95,21 @@ test('an ETag the browser kept answers 304 without encoding, even on a cold cach
   store.calls = [];
   const answers = await Promise.all(
     [
-      'W/"v1-webp-360-65"',
-      'W/"v1-avif-640-65"',
+      'W/"v1-webp-360-default"',
+      'W/"v1-avif-640-default"',
       'W/"v1-webp-640-80"',
-      'W/"fake-webp-640-65"',
-      'W/"*-webp-640-65"',
-      'W/"v"1-webp-640-65"',
+      'W/"fake-webp-640-default"',
+      'W/"*-webp-640-default"',
+      'W/"v"1-webp-640-default"',
       '*',
     ].map(ifNoneMatch => request(640, ifNoneMatch))
   );
   assert.deepEqual(
     answers.map(r => `${r.status} ${r.headers.ETag}`),
-    [...Array(6).fill('200 W/"v1-webp-640-65"'), '304 W/"v1-webp-640-65"']
+    [
+      ...Array(6).fill('200 W/"v1-webp-640-default"'),
+      '304 W/"v1-webp-640-default"',
+    ]
   );
   assert.deepEqual(
     store.calls.map(([, etag]) => etag),
@@ -114,7 +117,7 @@ test('an ETag the browser kept answers 304 without encoding, even on a cold cach
   );
 
   store.calls = [];
-  const repeated = await request(640, ['"other"', 'W/"v1-webp-640-65"']);
+  const repeated = await request(640, ['"other"', 'W/"v1-webp-640-default"']);
   assert.deepEqual(
     [repeated.status, store.calls],
     [304, [['/photos/5/image', 'v1']]]
@@ -133,7 +136,7 @@ test('an etag holding a comma matches its ETag, warm or cold', async () => {
     });
   const optimize = createOptimizer({ load: store.load });
   const { headers } = await request(optimize);
-  assert.equal(headers.ETag, 'W/"v1,2-webp-640-65"');
+  assert.equal(headers.ETag, 'W/"v1,2-webp-640-default"');
   const warm = await request(optimize, headers.ETag);
   const cold = await request(
     createOptimizer({ load: store.load }),
@@ -168,7 +171,7 @@ test('a 304 keeps its variant recently used', async () => {
     });
   await request('a');
   await request('b');
-  const revalidated = await request('a', 'W/"v1-webp-640-65"');
+  const revalidated = await request('a', 'W/"v1-webp-640-default"');
   await request('c');
   const again = await request('a');
   assert.deepEqual([revalidated.status, again.status], [304, 200]);
@@ -209,7 +212,7 @@ test('a variant evicted while load checked it is read again', async () => {
   const answer = await again;
   Object.assign(store, { etag: 'v2', data: other });
   const replaced = await request(5);
-  assert.equal(replaced.headers.ETag, 'W/"v2-webp-640-65"');
+  assert.equal(replaced.headers.ETag, 'W/"v2-webp-640-default"');
   assert.deepEqual([answer.status, answer.body], [200, first.body]);
   assert.deepEqual(
     store.calls.map(([, etag]) => etag),
@@ -274,7 +277,7 @@ test('a load that ignores the etag still opens the photo once', async t => {
   const answers = [
     await request(360, 'image/webp'),
     await request(1024, 'image/avif'),
-    await request(360, 'image/webp', 'W/"v1-webp-360-65"'),
+    await request(360, 'image/webp', 'W/"v1-webp-360-default"'),
   ];
   assert.deepEqual(
     answers.map(r => r.status),
@@ -351,7 +354,7 @@ test('a revalidation for a replaced photo replaces the stale original', async ()
     // As when another server answered this width after the replacement.
     const statuses = [];
     for (let i = 0; i < 3; i++) {
-      statuses.push((await request(640, 'W/"v2-webp-640-65"')).status);
+      statuses.push((await request(640, 'W/"v2-webp-640-default"')).status);
     }
     assert.deepEqual(statuses, [304, 304, 304]);
     assert.deepEqual(
@@ -473,7 +476,7 @@ test('a colon in the path or etag never shares a read with another pair', async 
         url: `${path}?size=640`,
         headers: {
           accept: 'image/webp',
-          'if-none-match': `W/"${etag}-webp-640-65"`,
+          'if-none-match': `W/"${etag}-webp-640-default"`,
         },
       })
     )
@@ -551,16 +554,24 @@ test('a public ?src= of the same path and load never share a cache entry', async
   assert.equal(publicLoads, 1);
 });
 
-test("a load answer's ETag names the quality it was encoded at", async () => {
+test("a load answer's ETag names its quality slot, which a cold cache confirms", async () => {
   const store = await photoStore();
-  const optimize = createOptimizer({ load: store.load });
-  const etags = [];
-  for (const quality of [60, 77]) {
-    const { headers } = await optimize({
+  const request = (optimize, quality, ifNoneMatch) =>
+    optimize({
       url: `/photos/5/image?size=640&quality=${quality}`,
-      headers: { accept: 'image/webp' },
+      headers: { accept: 'image/webp', 'if-none-match': ifNoneMatch },
     });
-    etags.push(headers.ETag);
+  const options = { load: store.load, qualities: [60] };
+  const optimize = createOptimizer(options);
+  const etags = [];
+  for (const quality of [60, 77, 78]) {
+    etags.push((await request(optimize, quality)).headers.ETag);
   }
-  assert.deepEqual(etags, ['W/"v1-webp-640-60"', 'W/"v1-webp-640-60"']);
+  assert.deepEqual(etags, [
+    'W/"v1-webp-640-60"',
+    'W/"v1-webp-640-default"',
+    'W/"v1-webp-640-default"',
+  ]);
+  const cold = await request(createOptimizer(options), 78, etags[2]);
+  assert.equal(cold.status, 304);
 });

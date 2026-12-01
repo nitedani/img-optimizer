@@ -12,7 +12,6 @@ export interface Original {
 
 interface Variant {
   etag: string;
-  quality: number;
   image: Promise<EncodedVariant>;
   /** Unset while the variant is encoding. */
   bytes?: number;
@@ -68,16 +67,10 @@ export class ImageCache {
     }
   }
 
-  quality(key: string, etag: string) {
-    const variant = this.variants.get(key);
-    return variant?.etag === etag ? variant.quality : undefined;
-  }
-
   /** Resolves after the cache has settled this encode: counted and trimmed, or dropped. */
   variant<T extends EncodedVariant>(
     key: string,
     etag: string,
-    quality: number,
     encode: () => Promise<T>
   ) {
     const cached = this.variants.get(key);
@@ -88,7 +81,7 @@ export class ImageCache {
     }
     this.deleteVariant(key);
     const image = encode();
-    const variant: Variant = { etag, quality, image };
+    const variant: Variant = { etag, image };
     this.variants.set(key, variant);
     image.then(
       image => {
