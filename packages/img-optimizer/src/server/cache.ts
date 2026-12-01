@@ -5,7 +5,7 @@ import { ImageLoader } from './types.js';
 const REDIRECT_BYTES = 64;
 
 /** A variant's bytes, or the width a wider request is redirected to. */
-export type Encoded = { data: Buffer } | { redirectTo: number };
+export type Encoded = Buffer | number;
 
 /** Reads a source; asked with an etag that is still current, it may leave out the data. */
 export type Load = (etag?: string) => ReturnType<ImageLoader>;
@@ -146,7 +146,7 @@ export class ImageCache {
     }
     this.variants.delete(key);
     const bytes =
-      result && ('data' in result ? result.data.length : REDIRECT_BYTES);
+      result && (typeof result === 'number' ? REDIRECT_BYTES : result.length);
     if (!bytes || bytes > this.maxBytes) {
       return;
     }

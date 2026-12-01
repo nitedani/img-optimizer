@@ -132,10 +132,10 @@ export const createPipeline = <I extends Input>(
             return null;
           }
           if (width > own) {
-            return { redirectTo: own };
+            return own;
           }
         }
-        return { data: await image.encode(format, width, quality) };
+        return image.encode(format, width, quality);
       });
     }
     const { etag } = read;
@@ -143,15 +143,15 @@ export const createPipeline = <I extends Input>(
     if (!result) {
       return BAD_REQUEST;
     }
-    return 'data' in result
-      ? {
+    return typeof result === 'number'
+      ? { status: 302, body: '', width: result, quality }
+      : {
           status: 200,
-          body: result.data,
+          body: result,
           format,
           etag,
           tag: variantTag(etag, variant),
-        }
-      : { status: 302, body: '', width: result.redirectTo, quality };
+        };
   };
 
   const outcomeOf = async (
