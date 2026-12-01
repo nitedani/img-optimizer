@@ -8,8 +8,8 @@ const DEFAULT_ACCEPT = 'webp';
 const LEADING_SLASHES = /^\/+/;
 // The quoted tags of an If-None-Match list, which may hold commas, weak or not.
 const ENTITY_TAGS = /(?:^|,)\s*(?:W\/)?("[^"]*")(?=\s*(?:,|$))/g;
-// An etag a browser's tag may hold: not empty, no wildcard, no control character.
-const SOURCE_ETAG = /^[^*\x00-\x1f\x7f]+$/;
+// A browser's etag that `load` may be asked with: not empty, and without the `*` wildcard.
+const SOURCE_ETAG = /^[^*]+$/;
 
 export const parseHeaders = (
   headers: Record<string, string | string[] | undefined> | Headers
