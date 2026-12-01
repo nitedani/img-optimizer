@@ -1,5 +1,13 @@
 import { Config } from './types.js';
 
+// The port of an absolute URL whose host has a dotted name.
+const ABSOLUTE_URL_PORT = /^[A-Z]+?:\/\/[A-Z\d\.-]{2,}\.[A-Z]{2,}:(\d{2,5})?/i;
+const HTTPS_PORT = 443;
+const DEFAULT_ACCEPT = 'webp';
+const DEFAULT_SLOT = 'default';
+const MIN_QUALITY = 1;
+const MAX_QUALITY = 100;
+
 export const parseHeaders = (
   headers: Record<string, string | string[] | undefined> | Headers
 ): Record<string, string> => {
@@ -32,9 +40,7 @@ export const parseUrl = (url: string | URL) => {
     return url;
   }
 
-  const portMatch = /^[A-Z]+?:\/\/[A-Z\d\.-]{2,}\.[A-Z]{2,}:(\d{2,5})?/i.exec(
-    url
-  );
+  const portMatch = ABSOLUTE_URL_PORT.exec(url);
   let port: number | undefined = undefined;
   if (portMatch?.length === 2) {
     port = parsePort(portMatch[1]);
@@ -60,7 +66,7 @@ export const parseRequest = (
     parsedOriginalUrl.port || portFromHost || process.env.PORT
   );
 
-  const protocol = port === 443 ? 'https://' : 'http://';
+  const protocol = port === HTTPS_PORT ? 'https://' : 'http://';
 
   const src = parsedOriginalUrl.searchParams.get('src');
   const sizeStr = parsedOriginalUrl.searchParams.get('size');
@@ -85,15 +91,17 @@ export const pickEncoding = (
   headers: Record<string, string>,
   requestedQuality: string | null
 ) => {
-  const accept = headers['accept'] ?? 'webp';
+  const accept = headers['accept'] ?? DEFAULT_ACCEPT;
   const { format, quality: defaultQuality } =
     formats.find(f => accept.includes(f.format)) || formats[0];
   const quality = requestedQuality
     ? parseInt(requestedQuality, 10)
     : defaultQuality;
-  if (!(quality >= 1 && quality <= 100)) {
+  if (!(quality >= MIN_QUALITY && quality <= MAX_QUALITY)) {
     return null;
   }
-  const qualityKey = qualities?.includes(quality) ? String(quality) : 'default';
+  const qualityKey = qualities?.includes(quality)
+    ? String(quality)
+    : DEFAULT_SLOT;
   return { format, quality, qualityKey };
 };

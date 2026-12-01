@@ -9,6 +9,10 @@ import { loadBuffer } from './loadBuffer.js';
 import { parseRequest, pickEncoding } from './request.js';
 import { Config, OptimizerResult, StaticAssetLoader } from './types.js';
 
+const CACHE_CONTROL = 'public, max-age=31536000, immutable';
+// Two leading slashes would send the redirect to another host.
+const LEADING_SLASHES = /^\/+/;
+
 /** An original with its upright width, which a requested width is checked against. */
 interface SizedOriginal extends Original {
   width: number;
@@ -120,7 +124,7 @@ export const publicOptimizer = (config: Config, cache: ImageCache) => {
         body: image.data,
         headers: {
           'Content-Type': `image/${format}`,
-          'Cache-Control': 'public, max-age=31536000, immutable',
+          'Cache-Control': CACHE_CONTROL,
         },
         status: 200,
       };
@@ -129,7 +133,8 @@ export const publicOptimizer = (config: Config, cache: ImageCache) => {
       status: 302,
       headers: {
         Location:
-          `${pathname.replace(/^\/+/, '/')}?src=${encodeURIComponent(src)}` +
+          `${pathname.replace(LEADING_SLASHES, '/')}` +
+          `?src=${encodeURIComponent(src)}` +
           `&size=${image.redirectTo}` +
           (requestedQuality ? `&quality=${quality}` : ''),
       },

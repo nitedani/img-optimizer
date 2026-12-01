@@ -1,5 +1,8 @@
 import { Image } from './image.js';
 
+// A redirect still holds memory, so a zero budget keeps none.
+const REDIRECT_BYTES = 64;
+
 export type EncodedVariant = { data: Buffer } | { redirectTo: number };
 
 /** A source kept to encode its other variants; each lane adds what it checks. */
@@ -92,8 +95,7 @@ export class ImageCache {
         if (this.variants.get(key) !== variant) {
           return;
         }
-        // A redirect still holds memory, so a zero budget keeps none.
-        const bytes = 'data' in image ? image.data.length : 64;
+        const bytes = 'data' in image ? image.data.length : REDIRECT_BYTES;
         if (bytes > this.maxBytes) {
           this.variants.delete(key);
           return;

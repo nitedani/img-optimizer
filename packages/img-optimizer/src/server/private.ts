@@ -4,6 +4,12 @@ import { Image, openImage } from './image.js';
 import { parseUrl, pickEncoding } from './request.js';
 import { Config, ImageLoader, PrivateOptimizerResult } from './types.js';
 
+const INTEGER = /^\d+$/;
+const REVALIDATED = 'private, no-cache';
+const KEPT_FOR_A_DAY = 'private, max-age=86400';
+const NEVER_KEPT = 'private, no-store';
+const NO_SNIFF = { 'X-Content-Type-Options': 'nosniff' };
+
 /** What load answered for a source, its data opened as an image. */
 interface Source {
   etag: string;
@@ -16,8 +22,8 @@ const textAnswer = (status: number, body: string) => ({
   body,
   headers: {
     'Content-Type': 'text/plain',
-    'Cache-Control': 'private, no-store',
-    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': NEVER_KEPT,
+    ...NO_SNIFF,
   },
 });
 
@@ -39,8 +45,8 @@ export const privateOptimizer = (config: Config, cache: ImageCache) => {
     const qualityStr = searchParams.get('quality');
     const encoding = pickEncoding(config, headers, qualityStr);
     if (
-      !/^\d+$/.test(sizeStr) ||
-      (qualityStr && !/^\d+$/.test(qualityStr)) ||
+      !INTEGER.test(sizeStr) ||
+      (qualityStr && !INTEGER.test(qualityStr)) ||
       !config.sizes.includes(size) ||
       !encoding
     ) {
@@ -113,9 +119,7 @@ export const privateOptimizer = (config: Config, cache: ImageCache) => {
       const answerHeaders: Record<string, string> = {
         ETag: `W/${tagOf(etag)}`,
         'Cache-Control':
-          searchParams.get('v') === etag
-            ? 'private, max-age=86400'
-            : 'private, no-cache',
+          searchParams.get('v') === etag ? KEPT_FOR_A_DAY : REVALIDATED,
         Vary: 'Accept',
       };
       if (browserHas(ifNoneMatch, tagOf(etag))) {
@@ -140,7 +144,7 @@ export const privateOptimizer = (config: Config, cache: ImageCache) => {
         headers: {
           ...answerHeaders,
           'Content-Type': `image/${format}`,
-          'X-Content-Type-Options': 'nosniff',
+          ...NO_SNIFF,
         },
       };
     } finally {

@@ -14,6 +14,17 @@ import {
   PrivateOptimizerResult,
 } from './types.js';
 
+const BYTES_PER_MB = 1024 * 1024;
+const DEFAULTS = {
+  sizes: [360, 640, 1024, 1280, 1600, 1920, 2560, 3840],
+  cacheSizeMb: 50,
+  formats: [
+    { format: 'avif', quality: 45 },
+    { format: 'webp', quality: 65 },
+  ] as Format[],
+  domains: ['localhost'],
+};
+
 export function createOptimizer(
   options: OptimizerOptions & { load: ImageLoader }
 ): (input: OptimizerInput) => Promise<PrivateOptimizerResult>;
@@ -24,23 +35,9 @@ export function createOptimizer(
   options?: OptimizerOptions & { load?: undefined }
 ): Optimize;
 export function createOptimizer(options?: OptimizerOptions) {
-  const config = defu(options, {
-    sizes: [360, 640, 1024, 1280, 1600, 1920, 2560, 3840],
-    cacheSizeMb: 50,
-    formats: [
-      {
-        format: 'avif',
-        quality: 45,
-      },
-      {
-        format: 'webp',
-        quality: 65,
-      },
-    ] as Format[],
-    domains: ['localhost'],
-  });
+  const config = defu(options, DEFAULTS);
 
-  const cache = new ImageCache(config.cacheSizeMb * 1024 * 1024);
+  const cache = new ImageCache(config.cacheSizeMb * BYTES_PER_MB);
   const optimizePublic = publicOptimizer(config, cache);
   const optimizePrivate = privateOptimizer(config, cache);
 
