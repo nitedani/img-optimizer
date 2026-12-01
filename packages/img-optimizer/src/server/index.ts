@@ -1,9 +1,9 @@
 import { defu } from 'defu';
+import { validateHeaderValue } from 'node:http';
 import { createCache, Load } from './cache.js';
 import {
   appHost,
   browserEtag,
-  isHeaderValue,
   parseEntityTags,
   parseHeaders,
   parseUrl,
@@ -114,11 +114,7 @@ const createPipeline = <I extends Pick<OptimizerInput, 'url' | 'headers'>>(
       if (!read) {
         return text(404, 'Not found');
       }
-      if (!isHeaderValue(read.etag)) {
-        throw new Error(
-          `load returned an etag no header can carry: ${read.etag}`
-        );
-      }
+      validateHeaderValue('ETag', read.etag);
       // Looked up before the 304, which leaves the variant recently used.
       let encoded = cache.variant(name, variant, read.etag);
       if (tags.includes('*') || tags.includes(variantTag(read.etag, variant))) {
