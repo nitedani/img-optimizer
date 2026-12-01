@@ -70,7 +70,6 @@ export const parseRequest = (
 
   const src = parsedOriginalUrl.searchParams.get('src');
   const sizeStr = parsedOriginalUrl.searchParams.get('size');
-  const qualityStr = parsedOriginalUrl.searchParams.get('quality');
 
   const srcUrl =
     src && new URL(src.startsWith('/') ? protocol + host + src : src);
@@ -81,7 +80,7 @@ export const parseRequest = (
     port,
     src,
     size: sizeStr ? parseInt(sizeStr, 10) : undefined,
-    quality: qualityStr,
+    query: parsedOriginalUrl.searchParams,
   };
 };
 

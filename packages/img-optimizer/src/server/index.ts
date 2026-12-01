@@ -1,5 +1,6 @@
 import { defu } from 'defu';
 import { ImageCache } from './cache.js';
+import { createPipeline } from './pipeline.js';
 import { privateOptimizer } from './private.js';
 import { publicOptimizer } from './public.js';
 import { parseHeaders } from './request.js';
@@ -38,8 +39,9 @@ export function createOptimizer(options?: OptimizerOptions) {
   const config = defu(options, DEFAULTS);
 
   const cache = new ImageCache(config.cacheSizeMb * BYTES_PER_MB);
-  const optimizePublic = publicOptimizer(config, cache);
-  const optimizePrivate = privateOptimizer(config, cache);
+  const pipeline = createPipeline(config, cache);
+  const optimizePublic = publicOptimizer(config, pipeline);
+  const optimizePrivate = privateOptimizer(pipeline);
 
   // A request with a `load` is the app's own; any other is a public `?src=` one.
   return async (input: OptimizerInput) => {
