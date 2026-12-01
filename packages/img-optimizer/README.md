@@ -6,9 +6,9 @@ delivers compressed images to the browser on demand. It prioritizes the [avif](h
 <hr>
 
 Integration examples:
-- [Express](./examples/express/)
-- [Rakkas](./examples/rakkas/)
-- [vite-plugin-ssr](./examples/vite-plugin-ssr/)
+- [Express](https://github.com/nitedani/img-optimizer/tree/main/examples/express)
+- [Rakkas](https://github.com/nitedani/img-optimizer/tree/main/examples/rakkas)
+- [vite-plugin-ssr](https://github.com/nitedani/img-optimizer/tree/main/examples/vite-plugin-ssr)
 
 Integration guide:
 
@@ -78,6 +78,16 @@ export function Page() {
   );
 }
 ```
+
+### Usage with build tools (webpack, vite):
+This library requires the Sharp native dependecies to be present at runtime. There are utilities for both webpack and vite that handle this for you.
+
+- [Vite example](https://github.com/nitedani/vite-plugin-standalone/tree/main/examples/sharp)
+
+- [Webpack](https://github.com/vercel/webpack-asset-relocator-loader)
+
+
+
 
 createOptimizer options:
 - <b>cacheSizeMb?: number</b><br> img-optimizer caches the compressed images and the originals they are made from. This option sets the upper limit of the cache size in megabytes. Originals are dropped before compressed images and are only kept when they fit alongside the cached compressed images. default: 50
