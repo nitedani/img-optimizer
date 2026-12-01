@@ -7,10 +7,7 @@ export interface LoadedImage {
   data?: ImageBytes;
 }
 
-/**
- * `etag` is the source ETag from the cache or the browser's If-None-Match;
- * `null` answers 404.
- */
+/** `etag` is the source ETag from the cache or the browser's If-None-Match; `null` answers 404. */
 export type ImageLoader = (
   src: string,
   etag?: string

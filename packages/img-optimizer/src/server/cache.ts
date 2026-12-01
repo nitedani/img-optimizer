@@ -31,11 +31,7 @@ interface Variant {
 const keyOf = (source: string, part: string | undefined) =>
   JSON.stringify([source, part]);
 
-/**
- * What an optimizer holds of its images: encoded variants and the originals
- * they are encoded from, least recently used first, in one byte budget.
- * Originals only take the room variants leave, and are evicted before them.
- */
+/** An optimizer's variants and the originals they are encoded from, in one byte budget: originals take only the room variants leave, and are evicted first. */
 export class ImageCache {
   private bytes = 0;
   private variantBytes = 0;
@@ -54,11 +50,7 @@ export class ImageCache {
     return held?.etag;
   }
 
-  /**
-   * Reads a source once for all the requests asking with the same etag at
-   * once. The image is the held original when the etag read is its own, else
-   * the data opened; none when `etag` is still current and no original is held.
-   */
+  /** Reads a source once for all the requests asking with the same etag at once; the image is left out when `etag` is still current and no original is held. */
   async read(source: string, etag: string | undefined, load: Load) {
     // An original being encoded from is as fresh as the request that read it.
     const lent = this.lent.get(source);
@@ -87,11 +79,7 @@ export class ImageCache {
     }
   }
 
-  /**
-   * Encodes a variant once for all the requests asking at once, then keeps
-   * what fits: the variant first, its original in the room variants leave.
-   * A failed encode keeps neither.
-   */
+  /** Encodes a variant once for all the requests asking at once, then keeps what fits: the variant first, then its original; a failed encode keeps neither. */
   encode(
     source: string,
     variant: string,

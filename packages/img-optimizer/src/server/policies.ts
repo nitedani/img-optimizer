@@ -14,10 +14,7 @@ const REVALIDATED = 'private, no-cache';
 const NEVER_KEPT = 'private, no-store';
 const NO_SNIFF = { 'X-Content-Type-Options': 'nosniff' };
 
-/**
- * A `?src=` image of the app or of an allowed domain, for anyone: it never
- * changes, so browsers and shared caches keep it for a year.
- */
+/** A `?src=` image of the app or of an allowed domain, for anyone: it never changes, so every cache keeps it for a year. */
 export const publicPolicy = (
   config: OptimizerOptions
 ): Policy<OptimizerInput> => ({
@@ -73,11 +70,7 @@ export const publicPolicy = (
   },
 });
 
-/**
- * The image the app's `load` reads at the request's pathname, for a request
- * the app has authorized: kept by that browser only, which asks again each
- * time and gets a 304 while its copy is current.
- */
+/** The image `load` reads at the request's pathname, for a request the app authorized: only that browser keeps it, and asks each time whether its copy is current. */
 export const privatePolicy = (
   config: PrivateOptimizerOptions
 ): Policy<PrivateOptimizerInput> => ({

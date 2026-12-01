@@ -88,11 +88,7 @@ const pickVariant = (
   };
 };
 
-/**
- * The one path every image takes: which variant is asked for, which etag its
- * source is at, then the browser's copy, the cached variant, or a new encode
- * of the original.
- */
+/** The one path every image takes: the variant asked for, the etag its source is at, then the browser's copy, the cached variant, or a new encode. */
 export const createPipeline = <I extends Input>(
   config: Config,
   policy: Policy<I>
