@@ -9,6 +9,8 @@ const LEADING_SLASHES = /^\/+/;
 const ENTITY_TAGS = /(?:^|,)\s*(?:W\/)?("[^"]*")(?=\s*(?:,|$))/g;
 // A browser's etag that `load` may be asked with: not empty, and without the `*` wildcard.
 const SOURCE_ETAG = /^[^*]+$/;
+// What Node accepts in a header value: an ETag outside it makes `res.header` throw.
+const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
 // The scheme and host of a full url string: what follows is its path as written.
 const ORIGIN = /^[a-z][a-z\d+.-]*:\/\/[^/?\\]*/i;
 
@@ -63,6 +65,9 @@ export const redirectLocation = (url: URL, width: number, quality: number) =>
   `?src=${encodeURIComponent(url.searchParams.get('src') ?? '')}` +
   `&size=${width}` +
   (url.searchParams.get('quality') ? `&quality=${quality}` : '');
+
+/** Whether a header can carry this value as it is. */
+export const isHeaderValue = (value: string) => HEADER_VALUE.test(value);
 
 /** The tag of one variant: its source's etag, then the variant's name. */
 export const variantTag = (etag: string, variant: string) =>

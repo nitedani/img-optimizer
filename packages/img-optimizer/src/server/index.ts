@@ -3,6 +3,7 @@ import { createCache, Load } from './cache.js';
 import {
   appHost,
   browserEtag,
+  isHeaderValue,
   parseEntityTags,
   parseHeaders,
   parseUrl,
@@ -112,6 +113,11 @@ const createPipeline = <I extends Pick<OptimizerInput, 'url' | 'headers'>>(
       );
       if (!read) {
         return text(404, 'Not found');
+      }
+      if (!isHeaderValue(read.etag)) {
+        throw new Error(
+          `load returned an etag no header can carry: ${read.etag}`
+        );
       }
       // Looked up before the 304, which leaves the variant recently used.
       let encoded = cache.variant(name, variant, read.etag);

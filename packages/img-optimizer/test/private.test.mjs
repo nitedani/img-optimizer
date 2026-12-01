@@ -261,7 +261,7 @@ test('a size or quality load is not configured for is a bad request', async () =
   assert.deepEqual(store.calls, []);
 });
 
-test('a failing load or encode is a 500 and is not kept', async t => {
+test('a failing load or encode, or an etag no header can carry, is a 500 and is not kept', async t => {
   t.mock.method(console, 'error', () => {});
   let loads = 0;
   let answer = () => {
@@ -281,9 +281,11 @@ test('a failing load or encode is a 500 and is not kept', async t => {
   assert.deepEqual(await get(optimize, url(5)), failed);
   answer = () => ({ etag: 'v1', data: Buffer.from('not an image') });
   assert.deepEqual(await getAll(optimize, [url(5), url(5)]), [failed, failed]);
+  answer = () => ({ etag: 'v1\n', data: BLUE });
+  assert.deepEqual(await get(optimize, url(5)), failed);
   answer = () => ({ etag: 'v1', data: BLUE });
   assert.equal((await get(optimize, url(5))).status, 200);
-  assert.equal(loads, 3);
+  assert.equal(loads, 4);
 });
 
 test("a call's load reads its image in place of the optimizer's, and with neither the request is a 500", async t => {
