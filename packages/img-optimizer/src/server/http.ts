@@ -1,7 +1,6 @@
 import { Format } from './types.js';
 
 const LOCALHOST = 'http://localhost';
-const HTTPS_PORT = 443;
 // A request without an Accept header is answered as one that accepts webp.
 const DEFAULT_ACCEPT = 'webp';
 // Two leading slashes would send the redirect to another host.
@@ -39,7 +38,7 @@ export const parseUrl = (url: string | URL) => {
 };
 
 /** Where the app answers: the Host header's host, on the port of the url, of that header, or `fallbackPort`. */
-export const appOrigin = (
+export const appHost = (
   url: URL,
   hostHeader: string | undefined,
   fallbackPort: string | undefined
@@ -48,9 +47,7 @@ export const appOrigin = (
   const splitHost = host.split(':');
   const portFromHost = splitHost.length === 2 ? splitHost[1] : undefined;
   const portText = url.port || portFromHost || fallbackPort;
-  const port = portText ? parseInt(portText, 10) : undefined;
-  const protocol = port === HTTPS_PORT ? 'https://' : 'http://';
-  return { origin: protocol + host, port };
+  return { host, port: portText ? parseInt(portText, 10) : undefined };
 };
 
 /** The first configured format the browser accepts, else the first configured. */

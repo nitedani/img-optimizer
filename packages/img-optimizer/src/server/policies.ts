@@ -1,4 +1,4 @@
-import { appOrigin, redirectLocation } from './http.js';
+import { appHost, redirectLocation } from './http.js';
 import { loadBuffer } from './loadBuffer.js';
 import { Policy } from './pipeline.js';
 import {
@@ -31,8 +31,10 @@ export const publicPolicy = (
       return 'Bad request';
     }
     // A path is the app's own image, on the host and port the request came to.
-    const { origin, port } = appOrigin(url, headers['host'], process.env.PORT);
-    const { hostname } = new URL(src.startsWith('/') ? origin + src : src);
+    const { host, port } = appHost(url, headers['host'], process.env.PORT);
+    const { hostname } = new URL(
+      src.startsWith('/') ? `http://${host}${src}` : src
+    );
     const allowedDomains = config.domains;
     if (allowedDomains !== true) {
       const isAllowed =
