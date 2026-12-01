@@ -1,5 +1,13 @@
-import got from 'got';
 import { StaticAssetLoader } from './types.js';
+
+/** The body of a GET, refused unless it answers 2xx. */
+const fetchBytes = async (url: string, init?: RequestInit) => {
+  const response = await fetch(url, init);
+  if (!response.ok) {
+    throw new Error(`${url} answered ${response.status}`);
+  }
+  return Buffer.from(await response.arrayBuffer());
+};
 
 /** A public image's bytes: a URL is fetched; a path is read by `loadStaticAsset`, else fetched from the app on `port`. */
 export const loadBuffer = async ({
@@ -14,17 +22,16 @@ export const loadBuffer = async ({
   port?: number;
 }) => {
   if (!src.startsWith('/')) {
-    return (await got(src)).rawBody;
+    return fetchBytes(src);
   }
   if (loadStaticAsset) {
     return loadStaticAsset(src);
   }
   if (port) {
     try {
-      const res = await got(`http://localhost:${port}${src}`, {
+      return await fetchBytes(`http://localhost:${port}${src}`, {
         headers: headers?.cookie ? { cookie: headers.cookie } : {},
       });
-      return res.rawBody;
     } catch {}
   }
   throw new Error(
