@@ -9,6 +9,7 @@ import {
   pickFormat,
   redirectLocation,
   variantTag,
+  writtenPath,
 } from './http.js';
 import { loadBuffer } from './loadBuffer.js';
 import {
@@ -229,10 +230,7 @@ export const createPrivateOptimizer = (options?: PrivateOptimizerOptions) => {
       }
       const src = url.pathname;
       // A path the URL parser rewrites (`\`, `..`) could name one image to the app's route and another to the cache.
-      if (
-        typeof input.url === 'string' &&
-        !input.url.split('?')[0].endsWith(src)
-      ) {
+      if (typeof input.url === 'string' && writtenPath(input.url) !== src) {
         return 'Bad request';
       }
       return { name: src, load: etag => load(src, etag) };

@@ -9,6 +9,8 @@ const LEADING_SLASHES = /^\/+/;
 const ENTITY_TAGS = /(?:^|,)\s*(?:W\/)?("[^"]*")(?=\s*(?:,|$))/g;
 // A browser's etag that `load` may be asked with: not empty, and without the `*` wildcard.
 const SOURCE_ETAG = /^[^*]+$/;
+// The scheme and host of a full url string: what follows is its path as written.
+const ORIGIN = /^[a-z][a-z\d+.-]*:\/\/[^/?]*/i;
 
 export const parseHeaders = (headers: OptimizerInput['headers'] = {}) => {
   const result: Record<string, string> = {};
@@ -31,6 +33,10 @@ export const parseUrl = (url: string | URL) => {
   const { port, pathname, search } = new URL(url, LOCALHOST);
   return new URL(LOCALHOST + (port && `:${port}`) + pathname + search);
 };
+
+/** A string url's path as written, before the URL parser rewrites `\`, `..` or `//` in it. */
+export const writtenPath = (url: string) =>
+  url.replace(ORIGIN, '').split('?')[0];
 
 /** Where the app answers: the Host header's host, on the port of the url, of that header, or `fallbackPort`. */
 export const appHost = (

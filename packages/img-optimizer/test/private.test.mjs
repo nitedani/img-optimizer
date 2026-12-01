@@ -359,12 +359,15 @@ test('a path the URL parser rewrites is refused before any read', async () => {
   const answers = await getEach(store.optimizer(), [
     '/photos/7\\..\\5/image?size=640',
     '/photos/7/../5/image?size=640',
+    '/photos/7/../../photos/5/image?size=640',
     url(5),
+    `http://app.example.com:3041${url(5)}`,
     new URL('http://localhost/photos/7/../5/image?size=640'),
   ]);
-  assert.deepEqual(statuses(answers), [400, 400, 200, 200]);
+  assert.deepEqual(statuses(answers), [400, 400, 400, 200, 200, 200]);
   assert.deepEqual(store.calls, [
     ['/photos/5/image', undefined],
+    ['/photos/5/image', 'v1'],
     ['/photos/5/image', 'v1'],
   ]);
 });
