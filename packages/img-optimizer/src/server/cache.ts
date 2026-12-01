@@ -71,7 +71,7 @@ export class ImageCache {
     if (lent && lent.etag === etag) {
       return lent;
     }
-    const key = JSON.stringify([source, etag ?? null]);
+    const key = JSON.stringify([source, etag]);
     let reading = this.reads.get(key);
     if (!reading) {
       reading = this.readOnce(source, etag, load).finally(() =>
