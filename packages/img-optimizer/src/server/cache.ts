@@ -10,13 +10,10 @@ export type Encoded = Buffer | number;
 /** Reads a source; asked with an etag that is still current, it may leave out the data. */
 export type Load = (etag?: string) => ReturnType<ImageLoader>;
 
-/** What a read found: without the image when only the etag was needed. */
 interface Read {
   etag: string;
   image?: Image;
 }
-
-/** A source's image as last read, which its variants are encoded from. */
 type Original = Required<Read>;
 
 interface Variant {
@@ -27,172 +24,156 @@ interface Variant {
   bytes?: number;
 }
 
-/** One key of a source and its variant, or the etag a read asks with: none is mistaken for another pair's. */
 const keyOf = (source: string, part: string | undefined) =>
   JSON.stringify([source, part]);
 
-/** An optimizer's variants and the originals they are encoded from, in one byte budget: originals take only the room variants leave, and are evicted first. */
-export class ImageCache {
-  private bytes = 0;
-  private variantBytes = 0;
-  private variants = new Map<string, Variant>();
-  private originals = new Map<string, Original>();
-  /** Originals lent to other requests while a variant is encoded from them: not counted. */
-  private lent = new Map<string, Original>();
-  /** Reads under way, by source and the etag they ask with. */
-  private reads = new Map<string, Promise<Read | null>>();
+/** Variants and originals in one byte budget: originals take only leftover room and are evicted first. */
+export const createCache = (maxBytes: number) => {
+  let variantBytes = 0;
+  let originalBytes = 0;
+  const variants = new Map<string, Variant>();
+  const originals = new Map<string, Original>();
+  // Originals lent to other requests while a variant is encoded from them: not counted.
+  const lent = new Map<string, Original>();
+  const reads = new Map<string, Promise<Read | null>>();
 
-  constructor(private maxBytes: number) {}
+  const held = (source: string) => lent.get(source) ?? originals.get(source);
+
+  const dropVariant = (key: string) => {
+    variantBytes -= variants.get(key)?.bytes ?? 0;
+    variants.delete(key);
+  };
+
+  const dropOriginal = (source: string) => {
+    originalBytes -= originals.get(source)?.image.bytes ?? 0;
+    originals.delete(source);
+  };
+
+  const trim = () => {
+    for (const source of originals.keys()) {
+      if (variantBytes + originalBytes <= maxBytes) {
+        return;
+      }
+      dropOriginal(source);
+    }
+    for (const [key, entry] of variants) {
+      if (variantBytes <= maxBytes) {
+        return;
+      }
+      if (entry.bytes !== undefined) {
+        dropVariant(key);
+      }
+    }
+  };
+
+  const keepVariant = (key: string, entry: Variant, result: Encoded | null) => {
+    // A variant replaced while it encoded changes nothing.
+    if (variants.get(key) !== entry) {
+      return;
+    }
+    variants.delete(key);
+    const bytes =
+      result && (typeof result === 'number' ? REDIRECT_BYTES : result.length);
+    if (!bytes || bytes > maxBytes) {
+      return;
+    }
+    entry.bytes = bytes;
+    variantBytes += bytes;
+    variants.set(key, entry);
+    trim();
+  };
+
+  const keepOriginal = (source: string, original: Original) => {
+    dropOriginal(source);
+    if (variantBytes + original.image.bytes > maxBytes) {
+      return;
+    }
+    originals.set(source, original);
+    originalBytes += original.image.bytes;
+    trim();
+  };
 
   /** The etag held of a source: its original's, else this variant's. */
-  etag(source: string, variant: string) {
-    const held = this.held(source) ?? this.variants.get(keyOf(source, variant));
-    return held?.etag;
-  }
-
-  /** Reads a source once for all the requests asking with the same etag at once; the image is left out when `etag` is still current and no original is held. */
-  async read(source: string, etag: string | undefined, load: Load) {
-    // An original being encoded from is as fresh as the request that read it.
-    const lent = this.lent.get(source);
-    if (lent && lent.etag === etag) {
-      return lent;
-    }
-    const key = keyOf(source, etag);
-    let reading = this.reads.get(key);
-    if (!reading) {
-      reading = this.readOnce(source, etag, load).finally(() =>
-        this.reads.delete(key)
-      );
-      this.reads.set(key, reading);
-    }
-    return reading;
-  }
+  const etag = (source: string, name: string) =>
+    (held(source) ?? variants.get(keyOf(source, name)))?.etag;
 
   /** The cached variant at `etag`, encoded or still encoding; asking keeps it recently used. */
-  variant(source: string, variant: string, etag: string) {
-    const key = keyOf(source, variant);
-    const cached = this.variants.get(key);
-    if (cached?.etag === etag) {
-      this.variants.delete(key);
-      this.variants.set(key, cached);
+  const variant = (source: string, name: string, version: string) => {
+    const key = keyOf(source, name);
+    const cached = variants.get(key);
+    if (cached?.etag === version) {
+      variants.delete(key);
+      variants.set(key, cached);
       return cached.encoded;
     }
-  }
+  };
 
-  /** Encodes a variant once for all the requests asking at once, then keeps what fits: the variant first, then its original; a failed encode keeps neither. */
-  encode(
+  /** Reads a source once for concurrent requests with the same etag; omits the image when still current. */
+  const read = (source: string, version: string | undefined, load: Load) => {
+    // An original being encoded from is as fresh as the request that read it.
+    const active = lent.get(source);
+    if (active && active.etag === version) {
+      return Promise.resolve(active);
+    }
+    const key = keyOf(source, version);
+    const pending = reads.get(key);
+    if (pending) {
+      return pending;
+    }
+    const reading = (async () => {
+      const loaded = await load(version);
+      if (!loaded) {
+        return null;
+      }
+      const existing = held(source);
+      if (existing?.etag === loaded.etag) {
+        return existing;
+      }
+      // A cached original of another etag is stale.
+      dropOriginal(source);
+      return {
+        etag: loaded.etag,
+        image: loaded.data && openImage(loaded.data),
+      };
+    })().finally(() => reads.delete(key));
+    reads.set(key, reading);
+    return reading;
+  };
+
+  /** Encodes a variant once for concurrent callers, then keeps the variant first and its original if room remains. */
+  const encode = (
     source: string,
-    variant: string,
+    name: string,
     original: Original,
-    encode: () => Promise<Encoded | null>
-  ) {
-    const cached = this.variant(source, variant, original.etag);
+    run: () => Promise<Encoded | null>
+  ) => {
+    const cached = variant(source, name, original.etag);
     if (cached) {
       return cached;
     }
-    const key = keyOf(source, variant);
-    this.deleteVariant(key);
-    const entry: Variant = { etag: original.etag, encoded: encode() };
-    this.variants.set(key, entry);
-    const lends = !this.lent.has(source);
+    const key = keyOf(source, name);
+    dropVariant(key);
+    const entry: Variant = { etag: original.etag, encoded: run() };
+    variants.set(key, entry);
+    const lends = !lent.has(source);
     if (lends) {
-      this.lent.set(source, original);
+      lent.set(source, original);
     }
     const settle = (result: Encoded | null) => {
       if (lends) {
-        this.lent.delete(source);
+        lent.delete(source);
       }
-      this.keepVariant(key, entry, result);
+      keepVariant(key, entry, result);
     };
     entry.encoded.then(
       result => {
         settle(result);
-        this.keepOriginal(source, original);
+        keepOriginal(source, original);
       },
       () => settle(null)
     );
     return entry.encoded;
-  }
+  };
 
-  private held(source: string) {
-    return this.lent.get(source) ?? this.originals.get(source);
-  }
-
-  private async readOnce(
-    source: string,
-    etag: string | undefined,
-    load: Load
-  ): Promise<Read | null> {
-    const loaded = await load(etag);
-    if (!loaded) {
-      return null;
-    }
-    const held = this.held(source);
-    if (held?.etag === loaded.etag) {
-      return held;
-    }
-    // A cached original of another etag is stale.
-    this.deleteOriginal(source);
-    return {
-      etag: loaded.etag,
-      image: loaded.data && openImage(loaded.data),
-    };
-  }
-
-  private keepVariant(key: string, variant: Variant, result: Encoded | null) {
-    // A variant replaced while it encoded changes nothing.
-    if (this.variants.get(key) !== variant) {
-      return;
-    }
-    this.variants.delete(key);
-    const bytes =
-      result && (typeof result === 'number' ? REDIRECT_BYTES : result.length);
-    if (!bytes || bytes > this.maxBytes) {
-      return;
-    }
-    variant.bytes = bytes;
-    this.bytes += bytes;
-    this.variantBytes += bytes;
-    this.variants.set(key, variant);
-    this.trim();
-  }
-
-  private keepOriginal(source: string, original: Original) {
-    this.deleteOriginal(source);
-    if (this.variantBytes + original.image.bytes > this.maxBytes) {
-      return;
-    }
-    this.originals.set(source, original);
-    this.bytes += original.image.bytes;
-    this.trim();
-  }
-
-  private deleteVariant(key: string) {
-    const bytes = this.variants.get(key)?.bytes ?? 0;
-    this.bytes -= bytes;
-    this.variantBytes -= bytes;
-    this.variants.delete(key);
-  }
-
-  private deleteOriginal(source: string) {
-    this.bytes -= this.originals.get(source)?.image.bytes ?? 0;
-    this.originals.delete(source);
-  }
-
-  private trim() {
-    for (const source of this.originals.keys()) {
-      if (this.bytes <= this.maxBytes) {
-        return;
-      }
-      this.deleteOriginal(source);
-    }
-    for (const [key, variant] of this.variants) {
-      if (this.bytes <= this.maxBytes) {
-        return;
-      }
-      if (variant.bytes !== undefined) {
-        this.deleteVariant(key);
-      }
-    }
-  }
-}
+  return { etag, variant, read, encode };
+};

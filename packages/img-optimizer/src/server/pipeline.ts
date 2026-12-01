@@ -1,4 +1,4 @@
-import { ImageCache, Load } from './cache.js';
+import { createCache, Load } from './cache.js';
 import {
   browserEtag,
   parseEntityTags,
@@ -93,7 +93,7 @@ export const createPipeline = <I extends Input>(
   config: Config,
   policy: Policy<I>
 ) => {
-  const cache = new ImageCache(config.cacheSizeMb * BYTES_PER_MB);
+  const cache = createCache(config.cacheSizeMb * BYTES_PER_MB);
 
   const serve = async (
     { name, load }: Source,
