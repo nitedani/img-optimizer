@@ -4,7 +4,6 @@ import { Image, openImage } from './image.js';
 import { parseUrl, pickEncoding } from './request.js';
 import { Config, ImageLoader, PrivateOptimizerResult } from './types.js';
 
-const INTEGER = /^\d+$/;
 const REVALIDATED = 'private, no-cache';
 const KEPT_FOR_A_DAY = 'private, max-age=86400';
 const NEVER_KEPT = 'private, no-store';
@@ -40,16 +39,9 @@ export const privateOptimizer = (config: Config, cache: ImageCache) => {
     load: ImageLoader
   ): Promise<PrivateOptimizerResult> => {
     const { pathname: src, searchParams } = parseUrl(url);
-    const sizeStr = searchParams.get('size') ?? '';
-    const size = Number(sizeStr);
-    const qualityStr = searchParams.get('quality');
-    const encoding = pickEncoding(config, headers, qualityStr);
-    if (
-      !INTEGER.test(sizeStr) ||
-      (qualityStr && !INTEGER.test(qualityStr)) ||
-      !config.sizes.includes(size) ||
-      !encoding
-    ) {
+    const size = parseInt(searchParams.get('size') ?? '', 10);
+    const encoding = pickEncoding(config, headers, searchParams.get('quality'));
+    if (!config.sizes.includes(size) || !encoding) {
       return textAnswer(400, 'Bad request');
     }
     const { format, quality, qualityKey } = encoding;
