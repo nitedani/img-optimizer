@@ -109,7 +109,9 @@ createOptimizer options:
 
 For images that only some users may see, check access in your own route (here in a `requirePhotoAccess` middleware), then pass a `load` function that reads the image from your storage:
 ```ts
-const optimizePhoto = createOptimizer();
+import { createPrivateOptimizer } from "img-optimizer/server";
+
+const optimizePhoto = createPrivateOptimizer();
 
 app.get("/photos/:id/image", requirePhotoAccess, async (req, res, next) => {
   try {
@@ -130,6 +132,6 @@ app.get("/photos/:id/image", requirePhotoAccess, async (req, res, next) => {
 If earlier middleware such as `cors({ origin: true })` sets `Vary`, merge `headers.Vary` with `res.vary(Vary)` instead of overwriting it (400 and 404 answers have no `Vary`):
 `const { Vary, ...rest } = headers; if (Vary) res.vary(Vary); res.status(status).header(rest).send(body);`
 
-`load(src, etag)` gets the URL's pathname as `src` and the source ETag from the cache or the browser's matching `If-None-Match` (or `undefined` when neither has one). It returns `{ etag, data }`, where `etag` changes whenever the image does (e.g. its S3 ETag without the quotes) and `data` is its bytes, or `null` for a missing image, which answers 404. When the `etag` it is given is still current, it may return just `{ etag }` instead, e.g. when an S3 GET with `IfNoneMatch: etag` answers 304. `createOptimizer({ load })` sets a default loader, and a `load` passed per call overrides it. Within one optimizer, each pathname must name the same image for everyone allowed to see it: use `/photos/5/image`, not `/photos/me/image`. If the same server also serves the public `/img-optimizer` route, give that optimizer a `loadStaticAsset` that only reads your public assets; without it, the public route fetches local paths over localhost with the caller's `Cookie` header and could cache a private image publicly.
+`load(src, etag)` gets the URL's pathname as `src` and the source ETag from the cache or the browser's matching `If-None-Match` (or `undefined` when neither has one). It returns `{ etag, data }`, where `etag` changes whenever the image does (e.g. its S3 ETag without the quotes) and `data` is its bytes, or `null` for a missing image, which answers 404. When the `etag` it is given is still current, it may return just `{ etag }` instead, e.g. when an S3 GET with `IfNoneMatch: etag` answers 304. `createPrivateOptimizer({ load })` sets a default loader, and a `load` passed per call overrides it. It also takes `sizes`, `formats`, `qualities` and `cacheSizeMb`, and has a cache of its own. Within one optimizer, each pathname must name the same image for everyone allowed to see it: use `/photos/5/image`, not `/photos/me/image`. If the same server also serves the public `/img-optimizer` route, give that route's `createOptimizer` a `loadStaticAsset` that only reads your public assets; without it, the public route fetches local paths over localhost with the caller's `Cookie` header and could cache a private image publicly.
 
 Images and 304s carry an `ETag` and `Cache-Control: private, no-cache`, and a request whose `If-None-Match` matches that `ETag` gets a 304 with `body: null`. Adding `&v=<etag>`, with the `etag` your `load` returns, to the URL lets the browser keep the image for a day. 400 and 404 answers carry `private, no-store`. An image narrower than `size` is returned at its own width instead of redirecting.

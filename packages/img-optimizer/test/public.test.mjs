@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { createOptimizer } from 'img-optimizer/server';
-import { noisyJpeg, solidJpeg, photoStore } from './fixtures.mjs';
+import { noisyJpeg, solidJpeg } from './fixtures.mjs';
 
-test('a public answer keeps its headers, and each load answer gets its own', async () => {
+test('a public answer keeps its headers and is never a 304', async () => {
   const jpeg = await solidJpeg(720, 500, 'blue');
   const optimize = createOptimizer();
   let loads = 0;
@@ -31,27 +31,6 @@ test('a public answer keeps its headers, and each load answer gets its own', asy
         'Cache-Control': 'public, max-age=31536000, immutable',
       },
     })
-  );
-  const store = await photoStore();
-  const privateAnswers = await Promise.all(
-    ['size=360', 'size=360&v=v1', 'size=360&v=v0'].map(query =>
-      optimize({
-        url: `/photos/5/image?${query}`,
-        headers: { accept: 'image/webp' },
-        load: store.load,
-      })
-    )
-  );
-  assert.equal(store.calls.length, 1);
-  assert.deepEqual(
-    privateAnswers.map(
-      r => `${r.status} ${r.headers['Cache-Control']} ${r.headers.Vary}`
-    ),
-    [
-      '200 private, no-cache Accept',
-      '200 private, max-age=86400 Accept',
-      '200 private, no-cache Accept',
-    ]
   );
 });
 

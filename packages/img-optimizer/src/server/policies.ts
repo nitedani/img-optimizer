@@ -1,7 +1,12 @@
 import { appOrigin, redirectLocation } from './http.js';
 import { loadBuffer } from './loadBuffer.js';
 import { Policy } from './pipeline.js';
-import { Config } from './types.js';
+import {
+  OptimizerInput,
+  OptimizerOptions,
+  PrivateOptimizerInput,
+  PrivateOptimizerOptions,
+} from './types.js';
 
 const KEPT_FOR_A_YEAR = 'public, max-age=31536000, immutable';
 const KEPT_FOR_A_DAY = 'private, max-age=86400';
@@ -13,7 +18,9 @@ const NO_SNIFF = { 'X-Content-Type-Options': 'nosniff' };
  * A `?src=` image of the app or of an allowed domain, for anyone: it never
  * changes, so browsers and shared caches keep it for a year.
  */
-export const publicPolicy = (config: Config): Policy => ({
+export const publicPolicy = (
+  config: OptimizerOptions
+): Policy<OptimizerInput> => ({
   redirects: true,
   revalidates: false,
   rejects: false,
@@ -37,7 +44,7 @@ export const publicPolicy = (config: Config): Policy => ({
     }
     const loadStaticAsset = input.loadStaticAsset ?? config.loadStaticAsset;
     return {
-      name: JSON.stringify(['public', src]),
+      name: src,
       // Its etag is always '': asked with the etag the cache holds, there is nothing to read.
       load: async etag =>
         etag === ''
@@ -69,7 +76,9 @@ export const publicPolicy = (config: Config): Policy => ({
  * the app has authorized: kept by that browser only, which asks again each
  * time and gets a 304 while its copy is current.
  */
-export const privatePolicy = (config: Config): Policy => ({
+export const privatePolicy = (
+  config: PrivateOptimizerOptions
+): Policy<PrivateOptimizerInput> => ({
   redirects: false,
   revalidates: true,
   rejects: true,
@@ -77,13 +86,10 @@ export const privatePolicy = (config: Config): Policy => ({
   source(url, headers, input) {
     const load = input.load ?? config.load;
     if (!load) {
-      throw new Error('a private image needs a `load`');
+      throw new Error('createPrivateOptimizer needs a `load`');
     }
     const src = url.pathname;
-    return {
-      name: JSON.stringify(['private', src]),
-      load: etag => load(src, etag),
-    };
+    return { name: src, load: etag => load(src, etag) };
   },
 
   headers(outcome, url) {

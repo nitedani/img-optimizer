@@ -1,19 +1,14 @@
 import { defu } from 'defu';
-import { ImageCache } from './cache.js';
 import { createPipeline } from './pipeline.js';
 import { privatePolicy, publicPolicy } from './policies.js';
 import {
-  OptimizerOptions,
   Format,
-  OptimizerResult,
   OptimizerInput,
-  ImageLoader,
-  LoadMayBeGiven,
-  Optimize,
-  PrivateOptimizerResult,
+  OptimizerOptions,
+  OptimizerResult,
+  PrivateOptimizerOptions,
 } from './types.js';
 
-const BYTES_PER_MB = 1024 * 1024;
 const DEFAULTS = {
   sizes: [360, 640, 1024, 1280, 1600, 1920, 2560, 3840],
   cacheSizeMb: 50,
@@ -21,26 +16,19 @@ const DEFAULTS = {
     { format: 'avif', quality: 45 },
     { format: 'webp', quality: 65 },
   ] as Format[],
-  domains: ['localhost'],
+};
+const PUBLIC_DEFAULTS = { ...DEFAULTS, domains: ['localhost'] };
+
+/** Optimizes the `?src=` images anyone may see. */
+export const createOptimizer = (options?: OptimizerOptions) => {
+  const config = defu(options, PUBLIC_DEFAULTS);
+  const optimize = createPipeline(config, publicPolicy(config));
+  // Only a 304 has no body, and a public image is never answered with one.
+  return optimize as (input: OptimizerInput) => Promise<OptimizerResult>;
 };
 
-export function createOptimizer(
-  options: OptimizerOptions & { load: ImageLoader }
-): (input: OptimizerInput) => Promise<PrivateOptimizerResult>;
-export function createOptimizer<T extends OptimizerOptions>(
-  options: T & LoadMayBeGiven<T>
-): (input: OptimizerInput) => Promise<OptimizerResult | PrivateOptimizerResult>;
-export function createOptimizer(
-  options?: OptimizerOptions & { load?: undefined }
-): Optimize;
-export function createOptimizer(options?: OptimizerOptions) {
+/** Optimizes the images `load` reads, for routes the app guards. */
+export const createPrivateOptimizer = (options?: PrivateOptimizerOptions) => {
   const config = defu(options, DEFAULTS);
-
-  const cache = new ImageCache(config.cacheSizeMb * BYTES_PER_MB);
-  const optimizePublic = createPipeline(config, cache, publicPolicy(config));
-  const optimizePrivate = createPipeline(config, cache, privatePolicy(config));
-
-  // A request with a `load` is the app's own; any other is a public `?src=` one.
-  return (input: OptimizerInput) =>
-    input.load ?? config.load ? optimizePrivate(input) : optimizePublic(input);
-}
+  return createPipeline(config, privatePolicy(config));
+};

@@ -8,15 +8,25 @@ import {
   variantTag,
 } from './http.js';
 import {
-  Config,
   Format,
   OptimizerInput,
+  OptimizerOptions,
   PrivateOptimizerResult,
 } from './types.js';
 
+const BYTES_PER_MB = 1024 * 1024;
 const DEFAULT_SLOT = 'default';
 const MIN_QUALITY = 1;
 const MAX_QUALITY = 100;
+
+/** The options every optimizer takes, with their defaults filled in. */
+export type Config = Required<
+  Pick<OptimizerOptions, 'sizes' | 'cacheSizeMb' | 'formats'>
+> &
+  Pick<OptimizerOptions, 'qualities'>;
+
+/** What every request passes in; an optimizer's own input adds to it. */
+type Input = Pick<OptimizerInput, 'url' | 'headers'>;
 
 /** The image a request names: its name in the cache, and how it is read. */
 export interface Source {
@@ -37,14 +47,10 @@ export type Outcome =
   | { status: 304; body: null; etag: string; tag: string }
   | { status: 400 | 404; body: string };
 
-/** What a public and a private image are answered differently in. */
-export interface Policy {
+/** What a public and a private optimizer answer differently in. */
+export interface Policy<I> {
   /** The image a request names, or the body of the 400 that refuses it. */
-  source(
-    url: URL,
-    headers: Record<string, string>,
-    input: OptimizerInput
-  ): Source | string;
+  source(url: URL, headers: Record<string, string>, input: I): Source | string;
   /** Whether a request wider than the image redirects to the image's width, or is answered at it. */
   redirects: boolean;
   /** Whether a 304 answers a browser that holds the variant. */
@@ -88,11 +94,12 @@ const pickVariant = (
  * source is at, then the browser's copy, the cached variant, or a new encode
  * of the original.
  */
-export const createPipeline = (
+export const createPipeline = <I extends Input>(
   config: Config,
-  cache: ImageCache,
-  policy: Policy
+  policy: Policy<I>
 ) => {
+  const cache = new ImageCache(config.cacheSizeMb * BYTES_PER_MB);
+
   const serve = async (
     { name, load }: Source,
     { name: variant, format, width, quality, listed }: Variant,
@@ -155,7 +162,7 @@ export const createPipeline = (
   const outcomeOf = async (
     url: URL,
     headers: Record<string, string>,
-    input: OptimizerInput
+    input: I
   ): Promise<Outcome> => {
     // 0.0.4 refuses a request without a width first, then its source, then its quality.
     const width = parseInt(url.searchParams.get('size') ?? '', 10);
@@ -190,7 +197,7 @@ export const createPipeline = (
     }
   };
 
-  return async (input: OptimizerInput): Promise<PrivateOptimizerResult> => {
+  return async (input: I): Promise<PrivateOptimizerResult> => {
     const url = parseUrl(input.url);
     const headers = input.headers ? parseHeaders(input.headers) : {};
     const outcome = await outcomeOf(url, headers, input);

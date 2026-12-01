@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { createOptimizer } from 'img-optimizer/server';
+import { createPrivateOptimizer } from 'img-optimizer/server';
 import { noisyJpeg, solidJpeg, photoStore } from './fixtures.mjs';
 
 test('load serves the image at the pathname, given as an option or per call', async () => {
@@ -9,8 +9,8 @@ test('load serves the image at the pathname, given as an option or per call', as
     const store = await photoStore();
     const optimizer =
       via === 'options'
-        ? createOptimizer({ load: store.load })
-        : createOptimizer();
+        ? createPrivateOptimizer({ load: store.load })
+        : createPrivateOptimizer();
     const request = (query, headers = {}) =>
       optimizer({
         url: `/photos/5/image?${query}`,
@@ -28,10 +28,12 @@ test('load serves the image at the pathname, given as an option or per call', as
       'X-Content-Type-Options': 'nosniff',
     });
     assert.equal((await sharp(first.body).metadata()).width, 640);
-    const versioned = await request('size=640&v=v1');
+    const versioned = await Promise.all(
+      ['v1', 'v0'].map(v => request(`size=640&v=${v}`))
+    );
     assert.deepEqual(
-      [versioned.status, versioned.headers['Cache-Control']],
-      [200, 'private, max-age=86400']
+      versioned.map(r => `${r.status} ${r.headers['Cache-Control']}`),
+      ['200 private, max-age=86400', '200 private, no-cache']
     );
     const notModified = await request('size=640', {
       'if-none-match': 'W/"v1-webp-640-default"',
@@ -83,7 +85,7 @@ test('an ETag the browser kept answers 304 without encoding, even on a cold cach
   const store = await photoStore();
   const encodes = t.mock.method(sharp.prototype, 'toBuffer');
   const request = (size, ifNoneMatch) =>
-    createOptimizer({ load: store.load })({
+    createPrivateOptimizer({ load: store.load })({
       url: `/photos/5/image?size=${size}`,
       headers: { Accept: 'image/webp', 'If-None-Match': ifNoneMatch },
     });
@@ -134,12 +136,12 @@ test('an etag holding a comma matches its ETag, warm or cold', async () => {
       url: '/photos/5/image?size=640',
       headers: { accept: 'image/webp', 'if-none-match': ifNoneMatch },
     });
-  const optimize = createOptimizer({ load: store.load });
+  const optimize = createPrivateOptimizer({ load: store.load });
   const { headers } = await request(optimize);
   assert.equal(headers.ETag, 'W/"v1,2-webp-640-default"');
   const warm = await request(optimize, headers.ETag);
   const cold = await request(
-    createOptimizer({ load: store.load }),
+    createPrivateOptimizer({ load: store.load }),
     `"x", ${headers.ETag}`
   );
   assert.deepEqual([warm.status, cold.status], [304, 304]);
@@ -156,7 +158,7 @@ test('a 304 keeps its variant recently used', async () => {
     .webp({ quality: 65 })
     .toBuffer();
   const fullReads = [];
-  const optimize = createOptimizer({
+  const optimize = createPrivateOptimizer({
     cacheSizeMb: (variant.length * 2.5) / 1024 / 1024,
     load: (src, etag) => {
       if (etag === 'v1') return { etag: 'v1' };
@@ -192,7 +194,7 @@ test('a variant evicted while load checked it is read again', async () => {
     .toBuffer();
   let release;
   const checking = new Promise(resolve => (release = resolve));
-  const optimize = createOptimizer({
+  const optimize = createPrivateOptimizer({
     cacheSizeMb: (variant.length * 1.5) / 1024 / 1024,
     load: async (src, etag) => {
       if (src === '/photos/6/image') return { etag: 'o', data: other };
@@ -225,7 +227,7 @@ test('a photo is read and opened once for all its widths and formats', async t =
   const opens = t.mock.method(sharp.prototype, 'rotate');
   const request = (optimize, size, accept = 'image/webp') =>
     optimize({ url: `/photos/5/image?size=${size}`, headers: { accept } });
-  const optimize = createOptimizer({ load: store.load });
+  const optimize = createPrivateOptimizer({ load: store.load });
   const answers = [];
   for (const [size, accept] of [
     [360, 'image/webp'],
@@ -253,7 +255,7 @@ test('a photo is read and opened once for all its widths and formats', async t =
 
   store.calls = [];
   opens.mock.resetCalls();
-  const fresh = createOptimizer({ load: store.load });
+  const fresh = createPrivateOptimizer({ load: store.load });
   const simultaneous = await Promise.all(
     [360, 640].map(size => request(fresh, size))
   );
@@ -268,7 +270,9 @@ test('a photo is read and opened once for all its widths and formats', async t =
 test('a load that ignores the etag still opens the photo once', async t => {
   const data = await solidJpeg(1200, 800, 'blue');
   const opens = t.mock.method(sharp.prototype, 'rotate');
-  const optimize = createOptimizer({ load: () => ({ etag: 'v1', data }) });
+  const optimize = createPrivateOptimizer({
+    load: () => ({ etag: 'v1', data }),
+  });
   const request = (size, accept, ifNoneMatch) =>
     optimize({
       url: `/photos/5/image?size=${size}`,
@@ -296,7 +300,7 @@ test('a width asked for while another encodes shares its read', async t => {
     encodeStarted();
     return toBuffer.apply(this, args);
   });
-  const optimize = createOptimizer({ load: store.load });
+  const optimize = createPrivateOptimizer({ load: store.load });
   const request = (size, accept) =>
     optimize({ url: `/photos/5/image?size=${size}`, headers: { accept } });
   const first = request(1600, 'image/avif');
@@ -312,7 +316,7 @@ test('a width asked for while another encodes shares its read', async t => {
 
 test('a replaced or deleted photo never answers from its cached original', async () => {
   const store = await photoStore();
-  const optimize = createOptimizer({ load: store.load });
+  const optimize = createPrivateOptimizer({ load: store.load });
   const color = async size => {
     const { status, body } = await optimize({
       url: `/photos/5/image?size=${size}`,
@@ -343,7 +347,7 @@ test('a revalidation for a replaced photo replaces the stale original', async ()
   // The second budget has room for v1's original beside its variant, not for v2's.
   for (const cacheSizeMb of [undefined, (v1.length * 2) / 1024 / 1024]) {
     Object.assign(store, { etag: 'v1', data: v1, calls: [] });
-    const optimize = createOptimizer({ cacheSizeMb, load: store.load });
+    const optimize = createPrivateOptimizer({ cacheSizeMb, load: store.load });
     const request = (size, ifNoneMatch) =>
       optimize({
         url: `/photos/5/image?size=${size}`,
@@ -366,7 +370,7 @@ test('a revalidation for a replaced photo replaces the stale original', async ()
 
 test('load answers a narrower image at its own width, never redirecting', async () => {
   const narrow = await solidJpeg(500, 300, 'blue');
-  const { status, body } = await createOptimizer()({
+  const { status, body } = await createPrivateOptimizer()({
     url: '/photos/5/image?size=640',
     headers: { accept: 'image/avif' },
     load: () => ({ etag: 'v1', data: new Uint8Array(narrow).buffer }),
@@ -386,7 +390,9 @@ test('a size or quality load is not configured for is a bad request', async () =
       'size=640&quality=0',
       'size=640&quality=101',
     ].map(query =>
-      createOptimizer({ load: store.load })({ url: `/photos/5/image?${query}` })
+      createPrivateOptimizer({ load: store.load })({
+        url: `/photos/5/image?${query}`,
+      })
     )
   );
   assert.deepEqual(
@@ -410,7 +416,7 @@ test('a failing load or encode rejects and is not kept', async () => {
   let answer = () => {
     throw new Error('storage timed out');
   };
-  const optimize = createOptimizer({
+  const optimize = createPrivateOptimizer({
     load: () => {
       loads++;
       return answer();
@@ -425,12 +431,24 @@ test('a failing load or encode rejects and is not kept', async () => {
   assert.equal(loads, 3);
 });
 
+test("a call's load reads its image in place of the optimizer's, and with neither the request rejects", async () => {
+  const store = await photoStore();
+  const optimize = createPrivateOptimizer({ load: () => null });
+  const url = '/photos/5/image?size=640';
+  assert.equal((await optimize({ url })).status, 404);
+  assert.equal((await optimize({ url, load: store.load })).status, 200);
+  await assert.rejects(
+    createPrivateOptimizer()({ url }),
+    /createPrivateOptimizer needs a `load`/
+  );
+});
+
 test('distinct pathnames on one optimizer serve their own images', async () => {
   const routes = [
     ['/items/5/image', await solidJpeg(1200, 800, 'blue')],
     ['/partners/5/image', await solidJpeg(1200, 800, 'red')],
   ];
-  const optimize = createOptimizer();
+  const optimize = createPrivateOptimizer();
   const answers = await Promise.all(
     routes.map(([path, data]) =>
       optimize({
@@ -455,7 +473,7 @@ test('distinct pathnames on one optimizer serve their own images', async () => {
 
 test('a colon in the path or etag never shares a read with another pair', async () => {
   const calls = [];
-  const optimize = createOptimizer({
+  const optimize = createPrivateOptimizer({
     load: async (src, etag) => {
       calls.push([src, etag]);
       return { etag };
@@ -490,7 +508,7 @@ test('an empty source etag never shares a read with a load that has none', async
   let failConditional;
   const conditional = new Promise((_, reject) => (failConditional = reject));
   const calls = [];
-  const optimize = createOptimizer({
+  const optimize = createPrivateOptimizer({
     // Room for the variant, not its original, so the cold width loads with no etag.
     cacheSizeMb: data.length / 2 / 1024 / 1024,
     load: async (src, etag) => {
@@ -515,39 +533,6 @@ test('an empty source etag never shares a read with a load that has none', async
   assert.deepEqual(calls, [undefined, '', undefined]);
 });
 
-test('a public ?src= of the same path and load never share a cache entry', async () => {
-  const store = await photoStore();
-  const publicJpeg = await solidJpeg(1200, 800, 'green');
-  let publicLoads = 0;
-  const optimize = createOptimizer();
-  const publicRequest = () =>
-    optimize({
-      url: '/img-optimizer?src=/photos/5/image&size=640',
-      headers: { accept: 'image/webp' },
-      loadStaticAsset: () => {
-        publicLoads++;
-        return publicJpeg;
-      },
-    });
-  const [before, secret] = await Promise.all([
-    publicRequest(),
-    optimize({
-      url: '/photos/5/image?size=640',
-      headers: { accept: 'image/webp' },
-      load: store.load,
-    }),
-  ]);
-  const after = await publicRequest();
-  assert.deepEqual(
-    [before.status, secret.status, after.status],
-    [200, 200, 200]
-  );
-  assert.notDeepEqual(secret.body, before.body);
-  assert.equal(after.body, before.body);
-  assert.deepEqual(store.calls, [['/photos/5/image', undefined]]);
-  assert.equal(publicLoads, 1);
-});
-
 test("a load answer's ETag names its quality slot, which a cold cache confirms", async () => {
   const store = await photoStore();
   const request = (optimize, quality, ifNoneMatch) =>
@@ -556,7 +541,7 @@ test("a load answer's ETag names its quality slot, which a cold cache confirms",
       headers: { accept: 'image/webp', 'if-none-match': ifNoneMatch },
     });
   const options = { load: store.load, qualities: [60] };
-  const optimize = createOptimizer(options);
+  const optimize = createPrivateOptimizer(options);
   const etags = [];
   for (const quality of [60, 77, 78]) {
     etags.push((await request(optimize, quality)).headers.ETag);
@@ -566,6 +551,6 @@ test("a load answer's ETag names its quality slot, which a cold cache confirms",
     'W/"v1-webp-640-default"',
     'W/"v1-webp-640-default"',
   ]);
-  const cold = await request(createOptimizer(options), 78, etags[2]);
+  const cold = await request(createPrivateOptimizer(options), 78, etags[2]);
   assert.equal(cold.status, 304);
 });
