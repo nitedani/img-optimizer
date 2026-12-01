@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { createOptimizer } from 'img-optimizer/server';
+import { get } from './fixtures.mjs';
 
 test('an EXIF-rotated or mirrored photo comes out upright in both formats', async () => {
   const jpeg = await sharp({
@@ -21,32 +22,28 @@ test('an EXIF-rotated or mirrored photo comes out upright in both formats', asyn
     .jpeg()
     .withMetadata({ orientation: 2 })
     .toBuffer();
-  const optimize = createOptimizer();
+  const optimize = createOptimizer({
+    loadStaticAsset: src => (src === '/photo.jpg' ? jpeg : mirrored),
+  });
   for (const accept of ['image/avif', 'image/webp']) {
-    const request = size =>
-      optimize({
-        url: `/img-optimizer?src=/photo.jpg&size=${size}`,
+    const request = (src, size) =>
+      get(optimize, `/img-optimizer?src=${src}&size=${size}`, {
         headers: { accept },
-        loadStaticAsset: () => jpeg,
       });
-    const { status, body } = await request(360);
+    const { status, body } = await request('/photo.jpg', 360);
     assert.equal(status, 200);
     const { format, width, height } = await sharp(body).metadata();
     assert.deepEqual(
       [format, width, height],
       [{ 'image/avif': 'heif', 'image/webp': 'webp' }[accept], 360, 518]
     );
-    const wider = await request(640);
+    const wider = await request('/photo.jpg', 640);
     assert.equal(wider.status, 302, accept);
     assert.equal(
       wider.headers.Location,
       '/img-optimizer?src=%2Fphoto.jpg&size=500'
     );
-    const unmirrored = await optimize({
-      url: '/img-optimizer?src=/mirrored.jpg&size=360',
-      headers: { accept },
-      loadStaticAsset: () => mirrored,
-    });
+    const unmirrored = await request('/mirrored.jpg', 360);
     assert.equal(unmirrored.status, 200);
     const { data, info } = await sharp(unmirrored.body)
       .raw()
@@ -80,13 +77,15 @@ test('a semi-transparent image keeps its colours in both formats', async () => {
   })
     .png()
     .toBuffer();
-  const optimize = createOptimizer();
+  const optimize = createOptimizer({ loadStaticAsset: () => png });
   for (const accept of ['image/avif', 'image/webp']) {
-    const { body } = await optimize({
-      url: '/img-optimizer?src=/glass.png&size=360',
-      headers: { accept },
-      loadStaticAsset: () => png,
-    });
+    const { body } = await get(
+      optimize,
+      '/img-optimizer?src=/glass.png&size=360',
+      {
+        headers: { accept },
+      }
+    );
     const { data, info } = await sharp(body)
       .raw()
       .toBuffer({ resolveWithObject: true });
