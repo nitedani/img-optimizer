@@ -261,7 +261,8 @@ test('a size or quality load is not configured for is a bad request', async () =
   assert.deepEqual(store.calls, []);
 });
 
-test('a failing load or encode rejects and is not kept', async () => {
+test('a failing load or encode is a 500 and is not kept', async t => {
+  t.mock.method(console, 'error', () => {});
   let loads = 0;
   let answer = () => {
     throw new Error('storage timed out');
@@ -272,21 +273,28 @@ test('a failing load or encode rejects and is not kept', async () => {
       return answer();
     },
   });
-  await assert.rejects(get(optimize, url(5)), /storage timed out/);
+  const failed = {
+    status: 500,
+    body: 'Internal server error',
+    headers: TEXT_HEADERS,
+  };
+  assert.deepEqual(await get(optimize, url(5)), failed);
   answer = () => ({ etag: 'v1', data: Buffer.from('not an image') });
-  await Promise.all([0, 1].map(() => assert.rejects(get(optimize, url(5)))));
+  assert.deepEqual(await getAll(optimize, [url(5), url(5)]), [failed, failed]);
   answer = () => ({ etag: 'v1', data: BLUE });
   assert.equal((await get(optimize, url(5))).status, 200);
   assert.equal(loads, 3);
 });
 
-test("a call's load reads its image in place of the optimizer's, and with neither the request rejects", async () => {
+test("a call's load reads its image in place of the optimizer's, and with neither the request is a 500", async t => {
+  const logged = t.mock.method(console, 'error', () => {});
   const store = photoStore();
   const optimize = createPrivateOptimizer({ load: () => null });
   assert.equal((await get(optimize, url(5))).status, 404);
   assert.equal((await get(optimize, url(5), { load: store.load })).status, 200);
-  await assert.rejects(
-    get(createPrivateOptimizer(), url(5)),
+  assert.equal((await get(createPrivateOptimizer(), url(5))).status, 500);
+  assert.match(
+    logged.mock.calls[0].arguments[0].message,
     /createPrivateOptimizer needs a `load`/
   );
 });
@@ -312,7 +320,8 @@ test('a colon in the path or etag never shares a read with another pair', async 
   assert.deepEqual(calls, pairs);
 });
 
-test('an empty source etag never shares a read with a load that has none', async () => {
+test('an empty source etag never shares a read with a load that has none', async t => {
+  t.mock.method(console, 'error', () => {});
   let failConditional;
   const conditional = new Promise((_, reject) => (failConditional = reject));
   const calls = [];
@@ -325,13 +334,13 @@ test('an empty source etag never shares a read with a load that has none', async
     },
   });
   const warm = await get(optimize, url(5, 360));
-  const pending = Promise.allSettled([
+  const pending = Promise.all([
     revalidate(optimize, url(5, 360), warm.headers.ETag),
     get(optimize, url(5)),
   ]);
   failConditional(new Error('conditional request failed'));
   const [cond, cold] = await pending;
-  assert.deepEqual([cond.status, cold.value?.status], ['rejected', 200]);
+  assert.deepEqual([cond.status, cold.status], [500, 200]);
   assert.deepEqual(calls, [undefined, '', undefined]);
 });
 

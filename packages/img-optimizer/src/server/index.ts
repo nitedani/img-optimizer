@@ -167,11 +167,10 @@ const createPipeline = <I extends Pick<OptimizerInput, 'url' | 'headers'>>(
         },
       };
     } catch (error) {
-      if (isPrivate) {
-        throw error;
-      }
       console.error(error);
-      return text(400, 'Bad request');
+      return isPrivate
+        ? text(500, 'Internal server error')
+        : text(400, 'Bad request');
     }
   };
 };

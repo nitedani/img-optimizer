@@ -62,17 +62,13 @@ const requirePhotoAccess = (req, res, next) => {
   next();
 };
 const optimizePhoto = createPrivateOptimizer();
-app.get("/photos/:id/image", requirePhotoAccess, async (req, res, next) => {
-  try {
-    const { body, status, headers } = await optimizePhoto({
-      url: req.originalUrl,
-      headers: req.headers,
-      load: (src, etag) => loadPhoto(req.params.id, etag),
-    });
-    res.status(status).header(headers).send(body);
-  } catch (error) {
-    next(error);
-  }
+app.get("/photos/:id/image", requirePhotoAccess, async (req, res) => {
+  const { body, status, headers } = await optimizePhoto({
+    url: req.originalUrl,
+    headers: req.headers,
+    load: (src, etag) => loadPhoto(req.params.id, etag),
+  });
+  res.status(status).header(headers).send(body);
 });
 
 app.listen(3000, () => {

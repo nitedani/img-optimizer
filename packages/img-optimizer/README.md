@@ -113,23 +113,19 @@ import { createPrivateOptimizer } from "img-optimizer/server";
 
 const optimizePhoto = createPrivateOptimizer();
 
-app.get("/photos/:id/image", requirePhotoAccess, async (req, res, next) => {
-  try {
-    const { body, status, headers } = await optimizePhoto({
-      url: req.originalUrl,
-      headers: req.headers,
-      load: (src, etag) => loadPhoto(req.params.id, etag),
-    });
-    res.status(status).header(headers).send(body);
-  } catch (error) {
-    next(error);
-  }
+app.get("/photos/:id/image", requirePhotoAccess, async (req, res) => {
+  const { body, status, headers } = await optimizePhoto({
+    url: req.originalUrl,
+    headers: req.headers,
+    load: (src, etag) => loadPhoto(req.params.id, etag),
+  });
+  res.status(status).header(headers).send(body);
 });
 ```
 ```html
 <img src="/photos/5/image?size=640" />
 ```
-If earlier middleware such as `cors({ origin: true })` sets `Vary`, merge `headers.Vary` with `res.vary(Vary)` instead of overwriting it (400 and 404 answers have no `Vary`):
+If earlier middleware such as `cors({ origin: true })` sets `Vary`, merge `headers.Vary` with `res.vary(Vary)` instead of overwriting it (400, 404 and 500 answers have no `Vary`):
 `const { Vary, ...rest } = headers; if (Vary) res.vary(Vary); res.status(status).header(rest).send(body);`
 
 createPrivateOptimizer options:
@@ -140,4 +136,4 @@ Two rules keep a private image private:
 - Within one optimizer, each pathname must name the same image for everyone allowed to see it: use `/photos/5/image`, not `/photos/me/image`.
 - If the same server also serves the public `/img-optimizer` route, give that route's `createOptimizer` a `loadStaticAsset` that only reads your public assets; without it, the public route fetches local paths over localhost with the caller's `Cookie` header and could cache a private image publicly.
 
-Images and 304s carry an `ETag` and `Cache-Control: private, no-cache`, and a request whose `If-None-Match` matches that `ETag` gets a 304 with `body: null`. Adding `&v=<etag>`, with the `etag` your `load` returns, to the URL lets the browser keep the image for a day. 400 and 404 answers carry `private, no-store`. An image narrower than `size` is returned at its own width instead of redirecting.
+Images and 304s carry an `ETag` and `Cache-Control: private, no-cache`, and a request whose `If-None-Match` matches that `ETag` gets a 304 with `body: null`. Adding `&v=<etag>`, with the `etag` your `load` returns, to the URL lets the browser keep the image for a day. 400, 404 and 500 answers carry `private, no-store`. A `load` that throws, or bytes that are no image, answer 500 and are logged with `console.error`. An image narrower than `size` is returned at its own width instead of redirecting.
