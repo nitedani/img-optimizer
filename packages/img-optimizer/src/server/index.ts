@@ -77,30 +77,32 @@ const createPipeline = <I extends Pick<OptimizerInput, 'url' | 'headers'>>(
     if (!width) {
       return text(400, 'Bad request');
     }
-    const source = resolveSource(url, headers, input);
-    if (typeof source === 'string') {
-      return text(400, source);
-    }
-    const { format, quality: defaultQuality } = pickFormat(
-      config.formats,
-      headers['accept']
-    );
-    const askedQuality = url.searchParams.get('quality');
-    const quality = askedQuality ? parseInt(askedQuality, 10) : defaultQuality;
-    const listed = config.sizes.includes(width);
-    // Only a redirect leads to a width outside `sizes`: the image's own.
-    if (
-      !(quality >= MIN_QUALITY && quality <= MAX_QUALITY) ||
-      (!listed && isPrivate)
-    ) {
-      return text(400, 'Bad request');
-    }
-    // Omitted and unlisted qualities share a slot, bounding a ?quality= sweep.
-    const slot = config.qualities?.includes(quality) ? quality : DEFAULT_SLOT;
-    const variant = `${format}-${width}-${slot}`;
-    const { name, load } = source;
-    const tags = isPrivate ? parseEntityTags(headers['if-none-match']) : [];
     try {
+      const source = resolveSource(url, headers, input);
+      if (typeof source === 'string') {
+        return text(400, source);
+      }
+      const { format, quality: defaultQuality } = pickFormat(
+        config.formats,
+        headers['accept']
+      );
+      const askedQuality = url.searchParams.get('quality');
+      const quality = askedQuality
+        ? parseInt(askedQuality, 10)
+        : defaultQuality;
+      const listed = config.sizes.includes(width);
+      // Only a redirect leads to a width outside `sizes`: the image's own.
+      if (
+        !(quality >= MIN_QUALITY && quality <= MAX_QUALITY) ||
+        (!listed && isPrivate)
+      ) {
+        return text(400, 'Bad request');
+      }
+      // Omitted and unlisted qualities share a slot, bounding a ?quality= sweep.
+      const slot = config.qualities?.includes(quality) ? quality : DEFAULT_SLOT;
+      const variant = `${format}-${width}-${slot}`;
+      const { name, load } = source;
+      const tags = isPrivate ? parseEntityTags(headers['if-none-match']) : [];
       // An etag the cache or the browser holds lets load answer without the data.
       let read = await cache.read(
         name,
