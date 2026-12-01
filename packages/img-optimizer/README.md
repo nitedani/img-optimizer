@@ -129,7 +129,7 @@ If earlier middleware such as `cors({ origin: true })` sets `Vary`, merge `heade
 `const { Vary, ...rest } = headers; if (Vary) res.vary(Vary); res.status(status).header(rest).send(body);`
 
 createPrivateOptimizer options:
-- <b>load?: (src, etag) => { etag, data } | { etag } | null</b><br> `load(src, etag)` gets the URL's pathname as `src` and the source ETag from the cache or the browser's matching `If-None-Match` (or `undefined` when neither has one). It returns `{ etag, data }`, where `etag` changes whenever the image does (e.g. its S3 ETag without the quotes) and `data` is its bytes, or `null` for a missing image, which answers 404. When the `etag` it is given is still current, it may return just `{ etag }` instead, e.g. when an S3 GET with `IfNoneMatch: etag` answers 304. `createPrivateOptimizer({ load })` sets a default loader, and a `load` passed per call overrides it.
+- <b>load?: (src, etag) => { etag, data } | { etag } | null</b><br> reads the image at the URL's pathname `src`. `etag` is the one the cache or the browser holds, or `undefined`. Return `{ etag, data }` with an `etag` that changes whenever the image does (e.g. its S3 ETag without the quotes), just `{ etag }` when the given one is still current, or `null` for a 404. A `load` passed per call overrides it.
 - <b>sizes, formats, qualities, cacheSizeMb</b><br> as for `createOptimizer`. A private optimizer has a cache of its own.
 
 Two rules keep a private image private:
