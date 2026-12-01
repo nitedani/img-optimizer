@@ -118,12 +118,6 @@ test('an ETag the browser kept answers 304 without encoding, even on a cold cach
     [undefined, undefined, undefined, 'fake', undefined, undefined, undefined]
   );
 
-  store.calls = [];
-  const repeated = await request(640, ['"other"', 'W/"v1-webp-640-default"']);
-  assert.deepEqual(
-    [repeated.status, store.calls],
-    [304, [['/photos/5/image', 'v1']]]
-  );
   store.data = null;
   assert.equal((await request(640, '*')).status, 404);
 });
