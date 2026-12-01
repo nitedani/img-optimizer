@@ -66,7 +66,7 @@ const createPipeline = <I extends Pick<OptimizerInput, 'url' | 'headers'>>(
   const text = (status: number, body: string) => ({
     status,
     body,
-    headers: isPrivate ? PRIVATE_TEXT_HEADERS : {},
+    headers: isPrivate ? { ...PRIVATE_TEXT_HEADERS } : {},
   });
 
   return async (input: I): Promise<PrivateOptimizerResult> => {

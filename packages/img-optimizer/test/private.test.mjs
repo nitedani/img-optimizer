@@ -255,6 +255,9 @@ test('a size or quality load is not configured for is a bad request', async () =
     answers,
     Array(5).fill({ status: 400, body: 'Bad request', headers: TEXT_HEADERS })
   );
+  answers[0].headers['Cache-Control'] = 'public';
+  const next = await get(store.optimizer(), '/photos/5/image?size=500');
+  assert.deepEqual(next.headers, TEXT_HEADERS);
   assert.deepEqual(store.calls, []);
 });
 
