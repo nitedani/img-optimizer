@@ -3,7 +3,7 @@ import { ImageCache } from './cache.js';
 import { createPipeline } from './pipeline.js';
 import { privateOptimizer } from './private.js';
 import { publicOptimizer } from './public.js';
-import { parseHeaders, parseUrl } from './request.js';
+import { parseHeaders, parseUrl } from './http.js';
 import {
   OptimizerOptions,
   Format,

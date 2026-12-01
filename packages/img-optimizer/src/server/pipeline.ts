@@ -1,5 +1,5 @@
 import { ImageCache, Load } from './cache.js';
-import { browserEtag, browserHas, variantTag } from './etag.js';
+import { browserEtag, browserHas, variantTag } from './http.js';
 import { Config, Format } from './types.js';
 
 const DEFAULT_ACCEPT = 'webp';

@@ -1,6 +1,6 @@
 import { loadBuffer } from './loadBuffer.js';
 import { Pipeline } from './pipeline.js';
-import { parsePort } from './request.js';
+import { parsePort } from './http.js';
 import { Config, OptimizerResult, StaticAssetLoader } from './types.js';
 
 const CACHE_CONTROL = 'public, max-age=31536000, immutable';
