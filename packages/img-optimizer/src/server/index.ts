@@ -226,6 +226,13 @@ export const createPrivateOptimizer = (options?: PrivateOptimizerOptions) => {
         throw new Error('createPrivateOptimizer needs a `load`');
       }
       const src = url.pathname;
+      // A path the URL parser rewrites (`\`, `..`) could name one image to the app's route and another to the cache.
+      if (
+        typeof input.url === 'string' &&
+        !input.url.split('?')[0].endsWith(src)
+      ) {
+        return 'Bad request';
+      }
       return { name: src, load: etag => load(src, etag) };
     }
   );
