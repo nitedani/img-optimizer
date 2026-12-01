@@ -129,7 +129,7 @@ If earlier middleware such as `cors({ origin: true })` sets `Vary`, merge `heade
 `const { Vary, ...rest } = headers; if (Vary) res.vary(Vary); res.status(status).header(rest).send(body);`
 
 createPrivateOptimizer options:
-- <b>load?: (src, etag) => { etag, data } | { etag } | null</b><br> reads the image at the URL's pathname `src`. `etag` is the one the cache or the browser holds, or `undefined`. Return `{ etag, data }` with an `etag` that changes whenever the image does (e.g. its S3 ETag without the quotes), just `{ etag }` when the given one is still current, or `null` for a 404. A `load` passed per call overrides it.
+- <b>load?: (src, etag) => { etag, data } | { etag } | null</b><br> reads the image at the URL's pathname `src`. `etag` is the one the cache or the browser holds, or `undefined`. Return `{ etag, data }` with an `etag` that changes whenever the image does (e.g. its S3 ETag without the quotes), just `{ etag }` when the given one is still current, or `null` for a 404. A `load` passed per call overrides the optimizer's.
 - <b>sizes, formats, qualities, cacheSizeMb</b><br> as for `createOptimizer`. A private optimizer has a cache of its own.
 
 Two rules keep a private image private:
