@@ -61,7 +61,7 @@ test('a public image is answered in the format the browser accepts, to be kept f
   assert.deepEqual(formats, ['image/webp', 'image/avif', 'image/avif']);
 });
 
-test('a request without src or size, with a src that is no URL, or for a domain not allowed, is a bad request', async t => {
+test('a request without src or size, with a url or src that is no URL, or for a domain not allowed, is a bad request', async t => {
   t.mock.method(console, 'error', () => {});
   const loadStaticAsset = assets({});
   const optimize = createOptimizer({
@@ -85,6 +85,9 @@ test('a request without src or size, with a src that is no URL, or for a domain 
     body: 'Bad request, the domain evil.invalid is not allowed',
   };
   assert.deepEqual(answers, [bad, bad, bad, denied, bad]);
+  const badPort =
+    'http://localhost:99999/img-optimizer?src=/photo.jpg&size=640';
+  assert.deepEqual(await get(optimize, badPort), bad);
   assert.deepEqual(loadStaticAsset.reads, []);
 });
 

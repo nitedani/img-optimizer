@@ -71,14 +71,14 @@ const createPipeline = <I extends Pick<OptimizerInput, 'url' | 'headers'>>(
   });
 
   return async (input: I): Promise<PrivateOptimizerResult> => {
-    const url = parseUrl(input.url);
-    const headers = parseHeaders(input.headers);
-    // 0.0.4 refuses a request without a width first, then its source, then its quality.
-    const width = parseInt(url.searchParams.get('size') ?? '', 10);
-    if (!width) {
-      return text(400, 'Bad request');
-    }
     try {
+      const url = parseUrl(input.url);
+      const headers = parseHeaders(input.headers);
+      // 0.0.4 refuses a request without a width first, then its source, then its quality.
+      const width = parseInt(url.searchParams.get('size') ?? '', 10);
+      if (!width) {
+        return text(400, 'Bad request');
+      }
       const source = resolveSource(url, headers, input);
       if (typeof source === 'string') {
         return text(400, source);
