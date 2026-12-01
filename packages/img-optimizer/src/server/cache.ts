@@ -27,11 +27,6 @@ interface Variant {
   bytes?: number;
 }
 
-const touch = <T>(map: Map<string, T>, key: string, value: T) => {
-  map.delete(key);
-  map.set(key, value);
-};
-
 /** One key of a source and its variant, or the etag a read asks with: none is mistaken for another pair's. */
 const keyOf = (source: string, part: string | undefined) =>
   JSON.stringify([source, part]);
@@ -86,7 +81,8 @@ export class ImageCache {
     const key = keyOf(source, variant);
     const cached = this.variants.get(key);
     if (cached?.etag === etag) {
-      touch(this.variants, key, cached);
+      this.variants.delete(key);
+      this.variants.set(key, cached);
       return cached.encoded;
     }
   }
@@ -160,16 +156,16 @@ export class ImageCache {
     if (this.variants.get(key) !== variant) {
       return;
     }
+    this.variants.delete(key);
     const bytes =
       result && ('data' in result ? result.data.length : REDIRECT_BYTES);
     if (!bytes || bytes > this.maxBytes) {
-      this.variants.delete(key);
       return;
     }
     variant.bytes = bytes;
     this.bytes += bytes;
     this.variantBytes += bytes;
-    touch(this.variants, key, variant);
+    this.variants.set(key, variant);
     this.trim();
   }
 
