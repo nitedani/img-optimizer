@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import http from 'node:http';
 import assert from 'node:assert/strict';
 import { createOptimizer } from 'img-optimizer/server';
 import {
@@ -196,4 +197,34 @@ test('unlisted and omitted qualities share one cached copy, listed ones get thei
   ]);
   assert.equal(own.body, sixtyFive.body);
   assert.notDeepEqual(own.body, other.body);
+});
+
+test('without loadStaticAsset a path is fetched from the app, on the port and with the cookie of the request', async t => {
+  const seen = [];
+  const app = http.createServer((req, res) => {
+    seen.push([req.url, req.headers.cookie]);
+    res.end(BLUE);
+  });
+  await new Promise(resolve => app.listen(0, resolve));
+  t.after(() => app.close());
+  const { port } = app.address();
+  const optimize = createOptimizer();
+  const cookie = 'session=1';
+  const answers = [
+    await get(optimize, url(360), {
+      headers: { host: `localhost:${port}`, cookie },
+    }),
+    await get(optimize, `http://localhost:${port}${imageUrl('/b.jpg', 360)}`, {
+      headers: { cookie },
+    }),
+    await get(optimize, imageUrl(`http://localhost:${port}/remote.jpg`, 360), {
+      headers: { cookie },
+    }),
+  ];
+  assert.deepEqual(statuses(answers), [200, 200, 200]);
+  assert.deepEqual(seen, [
+    ['/photo.jpg', cookie],
+    ['/b.jpg', cookie],
+    ['/remote.jpg', undefined],
+  ]);
 });
