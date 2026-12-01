@@ -8,11 +8,7 @@ import {
   redirectLocation,
   variantTag,
 } from './http.js';
-import {
-  OptimizerInput,
-  OptimizerOptions,
-  PrivateOptimizerResult,
-} from './types.js';
+import { Format, OptimizerInput, PrivateOptimizerResult } from './types.js';
 
 const BYTES_PER_MB = 1024 * 1024;
 const DEFAULT_SLOT = 'default';
@@ -28,10 +24,12 @@ const PRIVATE_TEXT_HEADERS = {
   ...NO_SNIFF,
 };
 
-type Config = Required<
-  Pick<OptimizerOptions, 'sizes' | 'cacheSizeMb' | 'formats'>
-> &
-  Pick<OptimizerOptions, 'qualities'>;
+interface Config {
+  sizes: number[];
+  cacheSizeMb: number;
+  formats: Format[];
+  qualities?: readonly number[];
+}
 type Input = Pick<OptimizerInput, 'url' | 'headers'>;
 type Source = { name: string; load: Load };
 type ResolveSource<I> = (
@@ -46,29 +44,6 @@ const privateHeaders = (url: URL, etag: string, variant: string) => ({
     url.searchParams.get('v') === etag ? KEPT_FOR_A_DAY : REVALIDATED,
   Vary: 'Accept',
 });
-
-/** The variant a width, Accept header and `?quality=` ask for; null outside 1 to 100. */
-const pickVariant = (
-  { formats, qualities, sizes }: Config,
-  width: number,
-  accept: string | undefined,
-  askedQuality: string | null
-) => {
-  const { format, quality: defaultQuality } = pickFormat(formats, accept);
-  const quality = askedQuality ? parseInt(askedQuality, 10) : defaultQuality;
-  if (!(quality >= MIN_QUALITY && quality <= MAX_QUALITY)) {
-    return null;
-  }
-  // Omitted and unlisted qualities share a slot, bounding a ?quality= sweep.
-  const slot = qualities?.includes(quality) ? quality : DEFAULT_SLOT;
-  return {
-    format,
-    quality,
-    listed: sizes.includes(width),
-    // Names the variant in the cache and, after its source's etag, in its ETag.
-    variant: `${format}-${width}-${slot}`,
-  };
-};
 
 /** The one path every image takes: validate, check source etag, serve 304/cached variant/encode. */
 export const createPipeline = <I extends Input>(
@@ -96,17 +71,23 @@ export const createPipeline = <I extends Input>(
     if (typeof source === 'string') {
       return text(400, source);
     }
-    const picked = pickVariant(
-      config,
-      width,
-      headers['accept'],
-      url.searchParams.get('quality')
+    const { format, quality: defaultQuality } = pickFormat(
+      config.formats,
+      headers['accept']
     );
+    const askedQuality = url.searchParams.get('quality');
+    const quality = askedQuality ? parseInt(askedQuality, 10) : defaultQuality;
+    const listed = config.sizes.includes(width);
     // Only a redirect leads to a width outside `sizes`: the image's own.
-    if (!picked || (!picked.listed && isPrivate)) {
+    if (
+      !(quality >= MIN_QUALITY && quality <= MAX_QUALITY) ||
+      (!listed && isPrivate)
+    ) {
       return text(400, 'Bad request');
     }
-    const { variant, format, quality, listed } = picked;
+    // Omitted and unlisted qualities share a slot, bounding a ?quality= sweep.
+    const slot = config.qualities?.includes(quality) ? quality : DEFAULT_SLOT;
+    const variant = `${format}-${width}-${slot}`;
     const { name, load } = source;
     const tags = isPrivate ? parseEntityTags(headers['if-none-match']) : [];
     try {
@@ -162,17 +143,16 @@ export const createPipeline = <I extends Input>(
           headers: { Location: redirectLocation(url, result, quality) },
         };
       }
-      const responseHeaders = isPrivate
-        ? {
-            ...privateHeaders(url, read.etag, variant),
-            'Content-Type': `image/${format}`,
-            ...NO_SNIFF,
-          }
-        : {
-            'Content-Type': `image/${format}`,
-            'Cache-Control': KEPT_FOR_A_YEAR,
-          };
-      return { status: 200, body: result, headers: responseHeaders };
+      return {
+        status: 200,
+        body: result,
+        headers: {
+          'Content-Type': `image/${format}`,
+          ...(isPrivate
+            ? { ...privateHeaders(url, read.etag, variant), ...NO_SNIFF }
+            : { 'Cache-Control': KEPT_FOR_A_YEAR }),
+        },
+      };
     } catch (error) {
       if (isPrivate) {
         throw error;
