@@ -1,12 +1,9 @@
 import { loadBuffer } from './loadBuffer.js';
 import { Pipeline } from './pipeline.js';
-import { parsePort } from './http.js';
+import { appOrigin, redirectLocation } from './http.js';
 import { Config, OptimizerResult, StaticAssetLoader } from './types.js';
 
 const CACHE_CONTROL = 'public, max-age=31536000, immutable';
-const HTTPS_PORT = 443;
-// Two leading slashes would send the redirect to another host.
-const LEADING_SLASHES = /^\/+/;
 
 const badRequest = (body = 'Bad request'): OptimizerResult => ({
   status: 400,
@@ -25,20 +22,14 @@ export const publicOptimizer =
     headers: Record<string, string>,
     loadStaticAsset: StaticAssetLoader | undefined
   ): Promise<OptimizerResult> => {
-    const { pathname, searchParams: query } = url;
+    const query = url.searchParams;
     const src = query.get('src');
     if (!src || !parseInt(query.get('size') ?? '', 10)) {
       return badRequest();
     }
     // A path is the app's own image, on the request's host and port.
-    const host = headers['host'] || url.host;
-    const splitHost = host?.split(':');
-    const portFromHost = splitHost?.length === 2 ? splitHost[1] : undefined;
-    const port = parsePort(url.port || portFromHost || process.env.PORT);
-    const protocol = port === HTTPS_PORT ? 'https://' : 'http://';
-    const { hostname } = new URL(
-      src.startsWith('/') ? protocol + host + src : src
-    );
+    const { origin, port } = appOrigin(url, headers['host'], process.env.PORT);
+    const { hostname } = new URL(src.startsWith('/') ? origin + src : src);
 
     const allowedDomains = config.domains;
 
@@ -80,11 +71,7 @@ export const publicOptimizer =
         return {
           status: 302,
           headers: {
-            Location:
-              `${pathname.replace(LEADING_SLASHES, '/')}` +
-              `?src=${encodeURIComponent(src)}` +
-              `&size=${answer.width}` +
-              (query.get('quality') ? `&quality=${answer.quality}` : ''),
+            Location: redirectLocation(url, answer.width, answer.quality),
           },
           body: '',
         };

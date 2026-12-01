@@ -1,8 +1,7 @@
 import { ImageCache, Load } from './cache.js';
-import { browserEtag, browserHas, variantTag } from './http.js';
+import { browserEtag, browserHas, pickFormat, variantTag } from './http.js';
 import { Config, Format } from './types.js';
 
-const DEFAULT_ACCEPT = 'webp';
 const DEFAULT_SLOT = 'default';
 const MIN_QUALITY = 1;
 const MAX_QUALITY = 100;
@@ -42,9 +41,10 @@ const pickEncoding = (
   headers: Record<string, string>,
   requestedQuality: string | null
 ) => {
-  const accept = headers['accept'] ?? DEFAULT_ACCEPT;
-  const { format, quality: defaultQuality } =
-    formats.find(f => accept.includes(f.format)) || formats[0];
+  const { format, quality: defaultQuality } = pickFormat(
+    formats,
+    headers['accept']
+  );
   const quality = requestedQuality
     ? parseInt(requestedQuality, 10)
     : defaultQuality;
