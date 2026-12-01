@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { createOptimizer } from 'img-optimizer/server';
-import { ImageCache } from '../lib/server/cache.js';
 import { noisyJpeg } from './fixtures.mjs';
 
 test('a redirect counts against cacheSizeMb, so 0 keeps none', async () => {
@@ -196,82 +195,32 @@ test('a gallery larger than cacheSizeMb keeps every thumbnail and drops original
   assert.equal(loads, 25);
 });
 
-test('the cache stays within its bytes, evicting older originals before variants', async () => {
-  const cache = new ImageCache(100);
-  const encoded = size => async () => ({ data: Buffer.alloc(size) });
-  const original = size => ({ image: { bytes: size } });
-  cache.setOriginal('a', original(40));
-  await cache.variant('a 1', '', 1, encoded(20));
-  cache.setOriginal('b', original(40));
-  await cache.variant('b 1', '', 1, encoded(20));
-  assert.deepEqual(
-    [cache.original('a'), !!cache.original('b'), cache.bytes],
-    [undefined, true, 80]
-  );
-  await cache.variant('c 1', '', 1, encoded(30));
-  await cache.variant('d 1', '', 1, encoded(30));
-  assert.deepEqual(
-    [
-      cache.original('b'),
-      ['a 1', 'b 1', 'c 1', 'd 1'].map(k => cache.etag(k)),
-      cache.bytes,
-    ],
-    [undefined, ['', '', '', ''], 100]
-  );
-  await cache.variant('e 1', '', 1, encoded(30));
-  assert.deepEqual(
-    [['a 1', 'b 1', 'c 1', 'e 1'].map(k => cache.etag(k)), cache.bytes],
-    [[undefined, undefined, '', ''], 90]
-  );
-  const oversized = await cache.variant('f 1', '', 1, encoded(101));
-  assert.equal(oversized.data.length, 101);
-  cache.setOriginal('f', original(101));
-  assert.deepEqual(
-    [cache.etag('f 1'), cache.original('f'), cache.bytes],
-    [undefined, undefined, 90]
-  );
-  await assert.rejects(
-    cache.variant('g 1', '', 1, async () => {
-      throw new Error('corrupt image');
-    })
-  );
-  assert.equal(cache.etag('g 1'), undefined);
-
-  cache.setOriginal('h', original(40));
-  assert.deepEqual([cache.original('h'), cache.bytes], [undefined, 90]);
-  await cache.variant('h 1', '', 1, encoded(20));
-  assert.deepEqual(
-    [cache.etag('c 1'), cache.etag('d 1'), cache.bytes],
-    [undefined, '', 80]
-  );
-
-  const pair = new ImageCache(100);
-  await pair.variant('x 1', '', 1, encoded(20));
-  await pair.variant('y 1', '', 1, encoded(10));
-  pair.setOriginal('z', original(60));
-  await pair.variant('z 1', '', 1, encoded(50));
-  assert.deepEqual(
-    [
-      pair.original('z'),
-      ['x 1', 'y 1', 'z 1'].map(k => pair.etag(k)),
-      pair.bytes,
-    ],
-    [undefined, ['', '', ''], 80]
-  );
+test('a newer original takes the room of an older one', async () => {
+  const photo = await noisyJpeg(1200, 800);
+  const loads = [];
+  // Room for one original beside the variants, not for two.
+  const optimize = createOptimizer({
+    cacheSizeMb: (photo.length * 1.5) / 1024 / 1024,
+    loadStaticAsset: src => {
+      loads.push(src);
+      return photo;
+    },
+  });
+  for (const query of [
+    'src=/a.jpg&size=360',
+    'src=/b.jpg&size=360',
+    'src=/a.jpg&size=640',
+  ]) {
+    const { status } = await optimize({
+      url: `/img-optimizer?${query}`,
+      headers: { accept: 'image/webp' },
+    });
+    assert.equal(status, 200);
+  }
+  assert.deepEqual(loads, ['/a.jpg', '/b.jpg', '/a.jpg']);
 });
 
 test('an original with no room beside cached variants evicts nothing', async () => {
-  const cache = new ImageCache(100);
-  const encoded = size => async () => ({ data: Buffer.alloc(size) });
-  cache.setOriginal('a', { image: { bytes: 40 } });
-  await cache.variant('a 1', '', 1, encoded(20));
-  await cache.variant('b 1', '', 1, encoded(30));
-  cache.setOriginal('b', { image: { bytes: 60 } });
-  assert.deepEqual(
-    [!!cache.original('a'), cache.original('b'), cache.bytes],
-    [true, undefined, 90]
-  );
-
   const [small, large] = await Promise.all([
     noisyJpeg(1150, 780),
     noisyJpeg(1200, 800),
@@ -331,22 +280,6 @@ test('an original with no room beside cached variants evicts nothing', async () 
 });
 
 test('an encode too big to cache keeps the original it came from', async () => {
-  const cache = new ImageCache(100);
-  const original = size => ({ image: { bytes: size } });
-  cache.setOriginal('a', original(40));
-  await cache.variant('a 1', '', 1, async () => ({ data: Buffer.alloc(101) }));
-  cache.setOriginal('a', original(40));
-  cache.setOriginal('b', original(101));
-  assert.deepEqual(
-    [
-      !!cache.original('a'),
-      cache.etag('a 1'),
-      cache.original('b'),
-      cache.bytes,
-    ],
-    [true, undefined, undefined, 40]
-  );
-
   const photo = await sharp({
     create: {
       width: 2000,

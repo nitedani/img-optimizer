@@ -50,7 +50,7 @@ export const createInFlight = <T>() => {
  * and are only kept when they fit alongside cached variants.
  */
 export class ImageCache {
-  bytes = 0;
+  private bytes = 0;
   private variantBytes = 0;
   private variants = new Map<string, Variant>();
   private originals = new Map<string, Original>();
