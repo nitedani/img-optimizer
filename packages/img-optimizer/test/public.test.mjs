@@ -51,6 +51,36 @@ test('a public answer keeps its headers, and each load answer gets its own', asy
   );
 });
 
+test('a request without src or size, or for a domain not allowed, is a bad request', async () => {
+  let loads = 0;
+  const optimize = createOptimizer({ domains: ['example.com'] });
+  const answers = await Promise.all(
+    [
+      'size=640',
+      'src=/photo.jpg',
+      'src=https://evil.invalid/photo.jpg',
+      'src=https://evil.invalid/photo.jpg&size=640',
+    ].map(query =>
+      optimize({
+        url: `/img-optimizer?${query}`,
+        headers: { accept: 'image/webp' },
+        loadStaticAsset: () => loads++,
+      })
+    )
+  );
+  const badRequest = { status: 400, body: 'Bad request', headers: {} };
+  assert.deepEqual(answers, [
+    badRequest,
+    badRequest,
+    badRequest,
+    {
+      ...badRequest,
+      body: 'Bad request, the domain evil.invalid is not allowed',
+    },
+  ]);
+  assert.equal(loads, 0);
+});
+
 test('a narrower image redirects to its width on the same path', async () => {
   const jpeg = await solidJpeg(1200, 800, 'blue');
   const optimize = createOptimizer();

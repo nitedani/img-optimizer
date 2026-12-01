@@ -273,7 +273,7 @@ test('an original with no room beside cached variants evicts nothing', async () 
   );
 
   const [small, large] = await Promise.all([
-    noisyJpeg(900, 600),
+    noisyJpeg(1150, 780),
     noisyJpeg(1200, 800),
   ]);
   const sources = { '/a.jpg': small, '/b.jpg': large };
@@ -286,9 +286,9 @@ test('an original with no room beside cached variants evicts nothing', async () 
   const [a, b] = await Promise.all(
     ['/a.jpg', '/b.jpg'].map(async src => (await thumbnail(measure, src)).body)
   );
-  // Room for the older original beside both thumbnails, not for the newer one.
-  const cacheBytes = small.length + a.length + b.length + 1024;
-  assert.ok(large.length + a.length + b.length > cacheBytes);
+  // Room for either original alone, and beside both thumbnails for the older one only.
+  const cacheBytes = large.length + (a.length + b.length) / 2;
+  assert.ok(small.length + a.length + b.length <= cacheBytes);
   const loads = [];
   const twoPhotos = createOptimizer({
     cacheSizeMb: cacheBytes / 1024 / 1024,
@@ -377,8 +377,11 @@ test('an encode too big to cache keeps the original it came from', async () => {
       return photo;
     },
   });
-  for (const query of queries) {
-    assert.equal((await request(optimize, query)).status, 200);
+  const answers = [];
+  for (const query of [...queries, queries[0]]) {
+    answers.push(await request(optimize, query));
   }
+  assert.ok(answers.every(r => r.status === 200));
+  assert.equal(answers[3].body, answers[0].body);
   assert.equal(loads, 1);
 });
