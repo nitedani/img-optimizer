@@ -5,7 +5,7 @@ import { ImageLoader } from './types.js';
 const REDIRECT_BYTES = 64;
 
 /** A variant's bytes, or the width a wider request is redirected to. */
-export type Encoded = Buffer | number;
+type Encoded = Buffer | number;
 
 /** Reads a source; asked with an etag that is still current, it may leave out the data. */
 export type Load = (etag?: string) => ReturnType<ImageLoader>;
