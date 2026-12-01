@@ -1,7 +1,7 @@
 import { ImageCache, Load } from './cache.js';
 import {
   browserEtag,
-  browserHas,
+  parseEntityTags,
   parseHeaders,
   parseUrl,
   pickFormat,
@@ -98,12 +98,12 @@ export const createPipeline = <I extends Input>(
   const serve = async (
     { name, load }: Source,
     { name: variant, format, width, quality, listed }: Variant,
-    ifNoneMatch: string | undefined
+    tags: string[]
   ): Promise<Outcome> => {
     // An etag the cache or the browser holds lets load answer without the data.
     let read = await cache.read(
       name,
-      cache.etag(name, variant) ?? browserEtag(ifNoneMatch, variant),
+      cache.etag(name, variant) ?? browserEtag(tags, variant),
       load
     );
     if (!read) {
@@ -112,7 +112,7 @@ export const createPipeline = <I extends Input>(
     // Looked up before the 304, which leaves the variant recently used.
     let encoded = cache.variant(name, variant, read.etag);
     const tag = variantTag(read.etag, variant);
-    if (browserHas(ifNoneMatch, tag)) {
+    if (tags.includes('*') || tags.includes(tag)) {
       return { status: 304, body: null, etag: read.etag, tag };
     }
     if (!encoded) {
@@ -178,11 +178,11 @@ export const createPipeline = <I extends Input>(
     if (!variant || !(variant.listed || policy.redirects)) {
       return BAD_REQUEST;
     }
-    const ifNoneMatch = policy.revalidates
-      ? headers['if-none-match']
-      : undefined;
+    const tags = policy.revalidates
+      ? parseEntityTags(headers['if-none-match'])
+      : [];
     try {
-      return await serve(source, variant, ifNoneMatch);
+      return await serve(source, variant, tags);
     } catch (error) {
       if (policy.rejects) {
         throw error;
@@ -194,7 +194,7 @@ export const createPipeline = <I extends Input>(
 
   return async (input: I): Promise<PrivateOptimizerResult> => {
     const url = parseUrl(input.url);
-    const headers = input.headers ? parseHeaders(input.headers) : {};
+    const headers = parseHeaders(input.headers);
     const outcome = await outcomeOf(url, headers, input);
     const { status, body } = outcome;
     return { status, body, headers: policy.headers(outcome, url) };

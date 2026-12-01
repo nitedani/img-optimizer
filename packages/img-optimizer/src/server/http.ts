@@ -11,7 +11,7 @@ const ENTITY_TAGS = /(?:^|,)\s*(?:W\/)?("[^"]*")(?=\s*(?:,|$))/g;
 const SOURCE_ETAG = /^[^*]+$/;
 
 export const parseHeaders = (
-  headers: Record<string, string | string[] | undefined> | Headers
+  headers: Record<string, string | string[] | undefined> | Headers = {}
 ): Record<string, string> => {
   const result: Record<string, string> = {};
   const add = (value: string | string[] | undefined, key: string) => {
@@ -24,7 +24,6 @@ export const parseHeaders = (
       add(value, key);
     }
   }
-
   return result;
 };
 
@@ -40,14 +39,16 @@ export const parseUrl = (url: string | URL) => {
 /** Where the app answers: the Host header's host, on the port of the url, of that header, or `fallbackPort`. */
 export const appHost = (
   url: URL,
-  hostHeader: string | undefined,
-  fallbackPort: string | undefined
+  hostHeader?: string,
+  fallbackPort?: string
 ) => {
   const host = hostHeader || url.host;
-  const splitHost = host.split(':');
-  const portFromHost = splitHost.length === 2 ? splitHost[1] : undefined;
-  const portText = url.port || portFromHost || fallbackPort;
-  return { host, port: portText ? parseInt(portText, 10) : undefined };
+  const parts = host.split(':');
+  const port = parseInt(
+    url.port || (parts.length === 2 ? parts[1] : '') || fallbackPort || '',
+    10
+  );
+  return { host, port: port || undefined };
 };
 
 /** The first configured format the browser accepts, else the first configured. */
@@ -61,25 +62,23 @@ export const redirectLocation = (url: URL, width: number, quality: number) =>
   `&size=${width}` +
   (url.searchParams.get('quality') ? `&quality=${quality}` : '');
 
-const entityTags = (ifNoneMatch = '') =>
-  Array.from(ifNoneMatch.matchAll(ENTITY_TAGS), match => match[1]);
-
 /** The tag of one variant: its source's etag, then the variant's name. */
 export const variantTag = (etag: string, variant: string) =>
   `"${etag}-${variant}"`;
 
-/** Whether the browser's If-None-Match holds `tag`, or is `*`. */
-export const browserHas = (ifNoneMatch: string | undefined, tag: string) =>
-  ifNoneMatch?.trim() === '*' || entityTags(ifNoneMatch).includes(tag);
+/** The quoted tags in an If-None-Match header, or `['*']` for a bare wildcard. */
+export const parseEntityTags = (ifNoneMatch = '') =>
+  ifNoneMatch.trim() === '*'
+    ? ['*']
+    : Array.from(ifNoneMatch.matchAll(ENTITY_TAGS), match => match[1]);
 
 /** The source etag in a tag the browser kept of this variant, if any. */
-export const browserEtag = (
-  ifNoneMatch: string | undefined,
-  variant: string
-) => {
-  const suffix = variantTag('', variant).slice(1);
-  return entityTags(ifNoneMatch)
-    .filter(tag => tag.endsWith(suffix))
-    .map(tag => tag.slice(1, -suffix.length))
-    .find(etag => SOURCE_ETAG.test(etag));
+export const browserEtag = (tags: string[], variant: string) => {
+  const suffix = `-${variant}"`;
+  for (const tag of tags) {
+    const etag = tag.endsWith(suffix) ? tag.slice(1, -suffix.length) : '';
+    if (SOURCE_ETAG.test(etag)) {
+      return etag;
+    }
+  }
 };
