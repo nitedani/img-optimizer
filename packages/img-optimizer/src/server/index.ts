@@ -1,4 +1,4 @@
-import { defu } from 'defu';
+import { createDefu, defu } from 'defu';
 import { validateHeaderValue } from 'node:http';
 import { createCache, Load } from './cache.js';
 import {
@@ -45,6 +45,13 @@ const DEFAULTS = {
   ] as Format[],
 };
 const PUBLIC_DEFAULTS = { ...DEFAULTS, domains: ['localhost'] };
+// defu puts a given array in front of the default one; this replaces it.
+const replaceDefaults = createDefu((config, key, value) => {
+  if (Array.isArray(value)) {
+    config[key] = value;
+    return true;
+  }
+});
 
 const privateHeaders = (url: URL, etag: string, variant: string) => ({
   ETag: `W/${variantTag(etag, variant)}`,
@@ -220,7 +227,7 @@ export const createOptimizer = (options?: OptimizerOptions) => {
 
 /** Optimizes the images `load` reads, for routes the app guards. */
 export const createPrivateOptimizer = (options?: PrivateOptimizerOptions) => {
-  const config = defu(options, DEFAULTS);
+  const config = replaceDefaults(options ?? {}, DEFAULTS);
   return createPipeline<PrivateOptimizerInput>(
     config,
     'private',

@@ -89,7 +89,7 @@ This library requires the Sharp native dependecies to be present at runtime. The
 
 
 
-createOptimizer options:
+createOptimizer options (as in 0.0.4, a given array is added to the default one):
 - <b>cacheSizeMb?: number</b><br> img-optimizer caches the compressed images and the originals they are made from. This option sets the upper limit of the cache size in megabytes. Originals are dropped before compressed images and are only kept when they fit alongside the cached compressed images. default: 50
 - <b>sizes?: number[]</b><br> img-optimizer can be restricted to only serve specific sizes(width). If the size is not allowed, a 400 bad response will be returned. default: [360, 640, 1024, 1280, 1600, 1920, 2560, 3840]
 - <b>qualities?: readonly number[]</b><br> `?quality=` values (1-100) that get their own cached copy. Without `?quality=`, the format's configured quality is used. Any valid quality not in `qualities` shares one copy per image, size and format, encoded at the first one requested while cached. default: none
@@ -130,7 +130,7 @@ If earlier middleware such as `cors({ origin: true })` sets `Vary`, merge `heade
 
 createPrivateOptimizer options:
 - <b>load?: (src, etag) => { etag, data } | { etag } | null</b><br> reads the image at the URL's pathname `src`. `etag` is the one the cache or the browser holds, or `undefined`. Return `{ etag, data }` with an `etag` that changes whenever the image does (e.g. its S3 ETag without the quotes), just `{ etag }` when the given one is still current, or `null` for a 404. A `load` passed per call overrides the optimizer's.
-- <b>sizes, formats, qualities, cacheSizeMb</b><br> as for `createOptimizer`. A private optimizer has a cache of its own.
+- <b>sizes, formats, qualities, cacheSizeMb</b><br> as for `createOptimizer`, but a given array replaces the default one. A private optimizer has a cache of its own.
 
 Two rules keep a private image private:
 - Within one optimizer, each pathname must name the same image for everyone allowed to see it: use `/photos/5/image`, not `/photos/me/image`.

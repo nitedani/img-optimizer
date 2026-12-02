@@ -261,6 +261,22 @@ test('a size or quality load is not configured for is a bad request', async () =
   assert.deepEqual(store.calls, []);
 });
 
+test('given sizes and formats replace the defaults', async () => {
+  const optimize = photoStore().optimizer({
+    sizes: [360, 640],
+    formats: [{ format: 'webp', quality: 65 }],
+  });
+  const answers = await getAll(
+    optimize,
+    [360, 640, 1024, 3840].map(size => url(5, size)),
+    { headers: { accept: 'image/avif' } }
+  );
+  assert.deepEqual(
+    answers.map(a => `${a.status} ${a.headers['Content-Type']}`),
+    ['200 image/webp', '200 image/webp', '400 text/plain', '400 text/plain']
+  );
+});
+
 test('a failing load or encode, or an etag no header can carry, is a 500 and is not kept', async t => {
   t.mock.method(console, 'error', () => {});
   let loads = 0;
