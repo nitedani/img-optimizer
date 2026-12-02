@@ -61,6 +61,24 @@ test('a public image is answered in the format the browser accepts, to be kept f
   assert.deepEqual(formats, ['image/webp', 'image/avif', 'image/avif']);
 });
 
+test('given sizes, formats and domains replace the defaults', async () => {
+  const optimize = createOptimizer({
+    sizes: [360, 640],
+    formats: [{ format: 'webp', quality: 65 }],
+    domains: ['example.com'],
+    loadStaticAsset: assets(BLUE),
+  });
+  const answers = await getAll(optimize, [url(640), url(1024), url(3840)], {
+    headers: { accept: 'image/avif', host: 'app.example.com' },
+  });
+  assert.deepEqual(
+    answers.map(a => `${a.status} ${a.headers['Content-Type']}`),
+    ['200 image/webp', '400 undefined', '400 undefined']
+  );
+  const local = await get(optimize, url(640));
+  assert.equal(local.body, 'Bad request, the domain localhost is not allowed');
+});
+
 test('a request without src or size, with a url or src that is no URL, or for a domain not allowed, is a bad request', async t => {
   t.mock.method(console, 'error', () => {});
   const loadStaticAsset = assets({});

@@ -1,4 +1,4 @@
-import { createDefu, defu } from 'defu';
+import { createDefu } from 'defu';
 import { validateHeaderValue } from 'node:http';
 import { createCache, Load } from './cache.js';
 import {
@@ -190,7 +190,7 @@ const createPipeline = <I extends Pick<OptimizerInput, 'url' | 'headers'>>(
 
 /** Optimizes the `?src=` images anyone may see. */
 export const createOptimizer = (options?: OptimizerOptions) => {
-  const config = defu(options, PUBLIC_DEFAULTS);
+  const config = replaceDefaults(options ?? {}, PUBLIC_DEFAULTS);
   const optimize = createPipeline<OptimizerInput>(
     config,
     'public',

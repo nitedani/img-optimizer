@@ -29,7 +29,7 @@ app.get("/", (req, res) => {
 });
 
 const optimize = createOptimizer({
-  domains: ["pbs.twimg.com"],
+  domains: ["localhost", "pbs.twimg.com"],
   // Local images come from the public folder only. Without this they are fetched
   // from this server, private routes included.
   loadStaticAsset: (src) => readFile(join("public", normalize("/" + src))),
