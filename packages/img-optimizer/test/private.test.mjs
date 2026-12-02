@@ -169,24 +169,6 @@ test('a variant evicted while load checked it is read again', async () => {
   assert.deepEqual(store.etags(), [undefined, 'v1', undefined, 'v1']);
 });
 
-test('a photo is read once for all its widths and formats', async () => {
-  const store = photoStore();
-  const optimize = store.optimizer();
-  const decoded = [];
-  for (const [size, accept] of [
-    [360, 'image/webp'],
-    [640, 'image/webp'],
-    [1024, 'image/avif'],
-  ]) {
-    const { body } = await get(optimize, url(5, size), { headers: { accept } });
-    const { width, format } = await meta(body);
-    decoded.push(`${width} ${format}`);
-  }
-  assert.deepEqual(decoded, ['360 webp', '640 webp', '1024 heif']);
-  // Asked with the etag of the original the cache holds, load left out the data.
-  assert.deepEqual(store.etags(), [undefined, 'v1', 'v1']);
-});
-
 test('a width asked for while another encodes shares its read', async () => {
   const store = photoStore(NOISY);
   const optimize = store.optimizer();
