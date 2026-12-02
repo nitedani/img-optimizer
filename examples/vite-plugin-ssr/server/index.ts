@@ -14,7 +14,7 @@ async function startServer() {
   const app = express();
 
   const optimize = createOptimizer({
-    domains: ["pbs.twimg.com"],
+    domains: ["localhost", "pbs.twimg.com"],
   });
   app.get("/img-optimizer", async (req, res, next) => {
     const result = await optimize({

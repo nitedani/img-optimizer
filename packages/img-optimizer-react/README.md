@@ -20,7 +20,7 @@ import { createOptimizer } from "img-optimizer/server";
 const app = express();
 app.use(express.static("public"));
 const optimize = createOptimizer({
-    domains: ["some.domain.com"]
+    domains: ["localhost", "some.domain.com"]
 });
 
 app.get("/img-optimizer", async (req, res, next) => {

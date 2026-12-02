@@ -2,7 +2,7 @@ import type { RequestContext } from "rakkasjs";
 import { createOptimizer } from "img-optimizer/server";
 
 const optimize = createOptimizer({
-  domains: ["pbs.twimg.com"],
+  domains: ["localhost", "pbs.twimg.com"],
 });
 
 export async function get(ctx: RequestContext) {
