@@ -46,7 +46,7 @@ test('a public image is answered in the format the browser accepts, to be kept f
 
   const accepts = [
     undefined,
-    { accept: 'image/avif,image/webp' },
+    new Headers({ accept: 'image/avif,image/webp' }),
     { accept: 'image/png' },
   ];
   const formats = await Promise.all(
