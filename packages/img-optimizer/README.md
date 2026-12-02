@@ -92,7 +92,7 @@ This library requires the Sharp native dependecies to be present at runtime. The
 createOptimizer options (as in 0.0.4, a given array is added to the default one):
 - <b>cacheSizeMb?: number</b><br> img-optimizer caches the compressed images and the originals they are made from. This option sets the upper limit of the cache size in megabytes. Originals are dropped before compressed images and are only kept when they fit alongside the cached compressed images. default: 50
 - <b>sizes?: number[]</b><br> img-optimizer can be restricted to only serve specific sizes(width). If the size is not allowed, a 400 bad response will be returned. default: [360, 640, 1024, 1280, 1600, 1920, 2560, 3840]
-- <b>qualities?: readonly number[]</b><br> `?quality=` values (1-100) that get their own cached copy. An omitted `?quality=` and any valid one not in `qualities` share one copy per image, size and format: `createOptimizer` encodes it at the first quality requested while cached, as 0.0.4 did, and `createPrivateOptimizer` (below) at the format's configured quality. default: none
+- <b>qualities?: readonly number[]</b><br> `?quality=` values (1-100) that get their own cached copy. An omitted `?quality=` asks for the format's configured quality. Any valid quality not in `qualities` shares one copy per image, size and format: `createOptimizer` encodes it at the first quality requested while cached, as 0.0.4 did, and `createPrivateOptimizer` (below) at the format's configured quality. default: none
 - <b>formats?: Format[]</b><br> default: [
       {
         format: 'avif',
