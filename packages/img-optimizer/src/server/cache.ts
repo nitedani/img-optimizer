@@ -8,7 +8,7 @@ const REDIRECT_BYTES = 64;
 type Encoded = Buffer | number;
 
 /** Reads a source; asked with an etag that is still current, it may leave out the data. */
-export type Load = (etag?: string) => ReturnType<ImageLoader>;
+type Load = (etag?: string) => ReturnType<ImageLoader>;
 
 interface Read {
   etag: string;
