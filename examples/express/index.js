@@ -2,7 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { join, normalize } from "node:path";
 import express from "express";
 import { createSrcSet } from "img-optimizer";
-import { createOptimizer, createPrivateOptimizer } from "img-optimizer/server";
+import { createOptimizer } from "img-optimizer/server";
 
 const app = express();
 
@@ -45,9 +45,9 @@ app.get("/img-optimizer", async (req, res, next) => {
 });
 
 // A private image: the route decides who may see it, and `load` reads it from storage.
-const photos = new Map([["5", "photos/5.jpg"]]);
-const loadPhoto = async (id, etag) => {
-  const file = photos.get(id);
+const photos = new Map([["/photos/5/image", "photos/5.jpg"]]);
+const loadPhoto = async (src, etag) => {
+  const file = photos.get(src);
   if (!file) {
     return null;
   }
@@ -61,12 +61,11 @@ const requirePhotoAccess = (req, res, next) => {
   // Check here that the user may see the photo, and answer 403 otherwise.
   next();
 };
-const optimizePhoto = createPrivateOptimizer();
+const optimizePhoto = createOptimizer({ load: loadPhoto });
 app.get("/photos/:id/image", requirePhotoAccess, async (req, res) => {
   const { body, status, headers } = await optimizePhoto({
     url: req.originalUrl,
     headers: req.headers,
-    load: (src, etag) => loadPhoto(req.params.id, etag),
   });
   res.status(status).header(headers).send(body);
 });

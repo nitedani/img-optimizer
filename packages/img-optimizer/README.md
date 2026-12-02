@@ -90,9 +90,10 @@ This library requires the Sharp native dependecies to be present at runtime. The
 
 
 createOptimizer options (a given array replaces the default one):
+- <b>load?: (src, etag) => { etag, data } | { etag } | null</b><br> reads the image at the URL's pathname `src`, and makes every request it serves private (see [Private images](#private-images)). `etag` is the one the cache or the browser holds, or `undefined`. Return `{ etag, data }` with an `etag` that changes whenever the image does (e.g. its S3 ETag without the quotes), just `{ etag }` when the given one is still current, or `null` for a 404. A `load` passed to `optimize({ url, headers, load })` reads that request's image instead.
 - <b>cacheSizeMb?: number</b><br> img-optimizer caches the compressed images and the originals they are made from. This option sets the upper limit of the cache size in megabytes. Originals are dropped before compressed images and are only kept when they fit alongside the cached compressed images. default: 50
 - <b>sizes?: number[]</b><br> img-optimizer can be restricted to only serve specific sizes(width). If the size is not allowed, a 400 bad response will be returned. default: [360, 640, 1024, 1280, 1600, 1920, 2560, 3840]
-- <b>qualities?: readonly number[]</b><br> `?quality=` values (1-100) that get their own cached copy. An omitted `?quality=` asks for the format's configured quality. Any valid quality not in `qualities` shares one copy per image, size and format: `createOptimizer` encodes it at the first quality requested while cached, as 0.0.4 did, and `createPrivateOptimizer` (below) at the format's configured quality. default: none
+- <b>qualities?: readonly number[]</b><br> `?quality=` values (1-100) that get their own cached copy. An omitted `?quality=` asks for the format's configured quality. Any valid quality not in `qualities` shares one copy per image, size and format, encoded at the first quality requested while cached, as 0.0.4 did, or, for a request served through `load`, at the format's configured quality. default: none
 - <b>formats?: Format[]</b><br> default: [
       {
         format: 'avif',
@@ -107,17 +108,19 @@ createOptimizer options (a given array replaces the default one):
 
 ### Private images
 
-For images that only some users may see, check access in your own route (here in a `requirePhotoAccess` middleware), then pass a `load` function that reads the image from your storage:
+For images that only some users may see, check access in your own route (here in a `requirePhotoAccess` middleware), and give the optimizer a `load` that reads the image from your storage:
 ```ts
-import { createPrivateOptimizer } from "img-optimizer/server";
+import { createOptimizer } from "img-optimizer/server";
 
-const optimizePhoto = createPrivateOptimizer();
+// `src` is the request's pathname, e.g. /photos/5/image.
+const optimizePhoto = createOptimizer({
+  load: (src, etag) => loadPhoto(src, etag),
+});
 
 app.get("/photos/:id/image", requirePhotoAccess, async (req, res) => {
   const { body, status, headers } = await optimizePhoto({
     url: req.originalUrl,
     headers: req.headers,
-    load: (src, etag) => loadPhoto(req.params.id, etag),
   });
   res.status(status).header(headers).send(body);
 });
@@ -128,12 +131,8 @@ app.get("/photos/:id/image", requirePhotoAccess, async (req, res) => {
 If earlier middleware such as `cors({ origin: true })` sets `Vary`, merge `headers.Vary` with `res.vary(Vary)` instead of overwriting it (400, 404 and 500 answers have no `Vary`):
 `const { Vary, ...rest } = headers; if (Vary) res.vary(Vary); res.status(status).header(rest).send(body);`
 
-createPrivateOptimizer options:
-- <b>load?: (src, etag) => { etag, data } | { etag } | null</b><br> reads the image at the URL's pathname `src`. `etag` is the one the cache or the browser holds, or `undefined`. Return `{ etag, data }` with an `etag` that changes whenever the image does (e.g. its S3 ETag without the quotes), just `{ etag }` when the given one is still current, or `null` for a 404. A `load` passed per call overrides the optimizer's.
-- <b>sizes, formats, qualities, cacheSizeMb</b><br> as for `createOptimizer`. A private optimizer has a cache of its own.
-
 Two rules keep a private image private:
 - Within one optimizer, each pathname must name the same image for everyone allowed to see it: use `/photos/5/image`, not `/photos/me/image`.
-- If the same server also serves the public `/img-optimizer` route, give that route's `createOptimizer` a `loadStaticAsset` that only reads your public assets; without it, the public route fetches local paths over localhost with the caller's `Cookie` header and could cache a private image publicly.
+- If the same server also serves the public `/img-optimizer` route, give that route's optimizer a `loadStaticAsset` that only reads your public assets; without it, the public route fetches local paths over localhost with the caller's `Cookie` header and could cache a private image publicly.
 
 Images and 304s carry an `ETag` and `Cache-Control: private, no-cache`, and a request whose `If-None-Match` matches that `ETag` gets a 304 with `body: null`. Adding `&v=<etag>`, with the `etag` your `load` returns, to the URL lets the browser keep the image for a day. 400, 404 and 500 answers carry `private, no-store`. A `load` that throws, or bytes that are no image, answer 500 and are logged with `console.error`. An image narrower than `size` is returned at its own width instead of redirecting.

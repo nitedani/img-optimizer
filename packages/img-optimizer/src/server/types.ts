@@ -22,6 +22,8 @@ export interface Format {
   quality: number;
 }
 export interface OptimizerOptions {
+  /** Reads the image at the request's pathname; a request it serves is private. */
+  load?: ImageLoader;
   loadStaticAsset?: StaticAssetLoader;
   formats?: Format[];
   cacheSizeMb?: number;
@@ -31,9 +33,9 @@ export interface OptimizerOptions {
   domains?: string[] | true;
 }
 
-export interface OptimizerResult<Body = string | Buffer> {
+export interface OptimizerResult {
   /** null on a 304; treat a returned Buffer as read-only. */
-  body: Body;
+  body: string | Buffer | null;
   headers: Record<string, string>;
   status: number;
 }
@@ -42,18 +44,6 @@ export interface OptimizerInput {
   url: string | URL;
   headers?: Record<string, string | string[] | undefined> | Headers;
   loadStaticAsset?: StaticAssetLoader;
-}
-
-export interface PrivateOptimizerOptions
-  extends Omit<OptimizerOptions, 'loadStaticAsset' | 'domains'> {
-  /** Reads the image at the request's pathname, for a route the app guards. */
-  load?: ImageLoader;
-}
-
-export interface PrivateOptimizerInput
-  extends Omit<OptimizerInput, 'loadStaticAsset'> {
   /** Reads this request's image, in place of the optimizer's `load`. */
   load?: ImageLoader;
 }
-
-export type PrivateOptimizerResult = OptimizerResult<string | Buffer | null>;

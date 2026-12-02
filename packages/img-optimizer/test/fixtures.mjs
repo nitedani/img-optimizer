@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { createPrivateOptimizer } from 'img-optimizer/server';
+import { createOptimizer } from 'img-optimizer/server';
 
 export const noisyJpeg = (width, height, options) =>
   sharp({
@@ -59,8 +59,7 @@ export const photoStore = (data = BLUE, etag = 'v1') => {
     data,
     calls: [],
     etags: () => store.calls.map(([, tag]) => tag),
-    optimizer: options =>
-      createPrivateOptimizer({ load: store.load, ...options }),
+    optimizer: options => createOptimizer({ load: store.load, ...options }),
   };
   store.load = async (src, asked) => {
     store.calls.push([src, asked]);

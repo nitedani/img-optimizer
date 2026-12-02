@@ -1,6 +1,6 @@
 import { createDefu } from 'defu';
 import { validateHeaderValue } from 'node:http';
-import { createCache, Load } from './cache.js';
+import { createCache } from './cache.js';
 import {
   appHost,
   browserEtag,
@@ -15,12 +15,10 @@ import {
 import { loadBuffer } from './loadBuffer.js';
 import {
   Format,
+  ImageLoader,
   OptimizerInput,
   OptimizerOptions,
   OptimizerResult,
-  PrivateOptimizerInput,
-  PrivateOptimizerOptions,
-  PrivateOptimizerResult,
 } from './types.js';
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -43,8 +41,8 @@ const DEFAULTS = {
     { format: 'avif', quality: 45 },
     { format: 'webp', quality: 65 },
   ] as Format[],
+  domains: ['localhost'] as string[] | true,
 };
-const PUBLIC_DEFAULTS = { ...DEFAULTS, domains: ['localhost'] };
 // defu puts a given array in front of the default one; this replaces it.
 const replaceDefaults = createDefu((config, key, value) => {
   if (Array.isArray(value)) {
@@ -60,25 +58,70 @@ const privateHeaders = (url: URL, etag: string, variant: string) => ({
   Vary: 'Accept',
 });
 
-/** The one path every image takes: validate, check source etag, serve 304/cached variant/encode. */
-const createPipeline = <I extends Pick<OptimizerInput, 'url' | 'headers'>>(
-  config: typeof DEFAULTS & Pick<OptimizerOptions, 'qualities'>,
-  mode: 'public' | 'private',
-  resolveSource: (
+/** Optimizes the `?src=` images anyone may see, and through `load` the images of routes the app guards. */
+export const createOptimizer = (options?: OptimizerOptions) => {
+  const config = replaceDefaults(options ?? {}, DEFAULTS);
+  const cache = createCache(config.cacheSizeMb * BYTES_PER_MB);
+
+  /** The image at the request's pathname, which `load` reads. */
+  const privateSource = (
+    url: URL,
+    input: OptimizerInput,
+    load: ImageLoader
+  ) => {
+    const src = url.pathname;
+    // A path the URL parser rewrites (`\`, `..`) could name one image to the app's route and another to the cache.
+    if (typeof input.url === 'string' && writtenPath(input.url) !== src) {
+      return 'Bad request';
+    }
+    return { name: src, load: (etag?: string) => load(src, etag) };
+  };
+
+  /** The `?src=` image, fetched from its URL or read from the app. */
+  const publicSource = (
     url: URL,
     headers: Record<string, string>,
-    input: I
-  ) => { name: string; load: Load } | string
-) => {
-  const isPrivate = mode === 'private';
-  const cache = createCache(config.cacheSizeMb * BYTES_PER_MB);
-  const text = (status: number, body: string) => ({
-    status,
-    body,
-    headers: isPrivate ? { ...PRIVATE_TEXT_HEADERS } : {},
-  });
+    input: OptimizerInput
+  ) => {
+    const src = url.searchParams.get('src');
+    if (!src) {
+      return 'Bad request';
+    }
+    // A path is the app's own image, on the host and port the request came to.
+    const { host, port } = appHost(url, headers['host'], process.env.PORT);
+    const { hostname } = new URL(
+      src.startsWith('/') ? `http://${host}${src}` : src
+    );
+    const { domains } = config;
+    if (
+      domains !== true &&
+      (!Array.isArray(domains) || !domains.some(d => hostname.endsWith(d)))
+    ) {
+      return `Bad request, the domain ${hostname} is not allowed`;
+    }
+    const loadStaticAsset = input.loadStaticAsset ?? config.loadStaticAsset;
+    return {
+      name: src,
+      // Its etag is always '': asked with the etag the cache holds, there is nothing to read.
+      load: async (etag?: string) =>
+        etag === ''
+          ? { etag }
+          : {
+              etag: '',
+              data: await loadBuffer({ src, headers, loadStaticAsset, port }),
+            },
+    };
+  };
 
-  return async (input: I): Promise<PrivateOptimizerResult> => {
+  return async (input: OptimizerInput): Promise<OptimizerResult> => {
+    // A request served through a `load` is private.
+    const load = input.load ?? config.load;
+    const isPrivate = !!load;
+    const text = (status: number, body: string) => ({
+      status,
+      body,
+      headers: isPrivate ? { ...PRIVATE_TEXT_HEADERS } : {},
+    });
     try {
       const url = parseUrl(input.url);
       const headers = parseHeaders(input.headers);
@@ -87,7 +130,9 @@ const createPipeline = <I extends Pick<OptimizerInput, 'url' | 'headers'>>(
       if (!width) {
         return text(400, 'Bad request');
       }
-      const source = resolveSource(url, headers, input);
+      const source = load
+        ? privateSource(url, input, load)
+        : publicSource(url, headers, input);
       if (typeof source === 'string') {
         return text(400, source);
       }
@@ -114,13 +159,13 @@ const createPipeline = <I extends Pick<OptimizerInput, 'url' | 'headers'>>(
       const encodeQuality =
         listedQuality || !isPrivate ? quality : defaultQuality;
       const variant = `${format}-${width}-${slot}`;
-      const { name, load } = source;
+      const { name } = source;
       const tags = isPrivate ? parseEntityTags(headers['if-none-match']) : [];
       // An etag the cache or the browser holds lets load answer without the data.
       let read = await cache.read(
         name,
         cache.etag(name, variant) ?? browserEtag(tags, variant),
-        load
+        source.load
       );
       if (!read) {
         return text(404, 'Not found');
@@ -137,7 +182,9 @@ const createPipeline = <I extends Pick<OptimizerInput, 'url' | 'headers'>>(
       }
       if (!encoded) {
         // The cache held this etag, but no longer its image: read it whole.
-        read = read.image ? read : await cache.read(name, undefined, load);
+        read = read.image
+          ? read
+          : await cache.read(name, undefined, source.load);
         if (!read) {
           return text(404, 'Not found');
         }
@@ -186,66 +233,4 @@ const createPipeline = <I extends Pick<OptimizerInput, 'url' | 'headers'>>(
         : text(400, 'Bad request');
     }
   };
-};
-
-/** Optimizes the `?src=` images anyone may see. */
-export const createOptimizer = (options?: OptimizerOptions) => {
-  const config = replaceDefaults(options ?? {}, PUBLIC_DEFAULTS);
-  const optimize = createPipeline<OptimizerInput>(
-    config,
-    'public',
-    (url, headers, input) => {
-      const src = url.searchParams.get('src');
-      if (!src) {
-        return 'Bad request';
-      }
-      // A path is the app's own image, on the host and port the request came to.
-      const { host, port } = appHost(url, headers['host'], process.env.PORT);
-      const { hostname } = new URL(
-        src.startsWith('/') ? `http://${host}${src}` : src
-      );
-      const { domains } = config;
-      if (
-        domains !== true &&
-        (!Array.isArray(domains) || !domains.some(d => hostname.endsWith(d)))
-      ) {
-        return `Bad request, the domain ${hostname} is not allowed`;
-      }
-      const loadStaticAsset = input.loadStaticAsset ?? config.loadStaticAsset;
-      return {
-        name: src,
-        // Its etag is always '': asked with the etag the cache holds, there is nothing to read.
-        load: async etag =>
-          etag === ''
-            ? { etag }
-            : {
-                etag: '',
-                data: await loadBuffer({ src, headers, loadStaticAsset, port }),
-              },
-      };
-    }
-  );
-  // Only a 304 has no body, and a public image is never answered with one.
-  return optimize as (input: OptimizerInput) => Promise<OptimizerResult>;
-};
-
-/** Optimizes the images `load` reads, for routes the app guards. */
-export const createPrivateOptimizer = (options?: PrivateOptimizerOptions) => {
-  const config = replaceDefaults(options ?? {}, DEFAULTS);
-  return createPipeline<PrivateOptimizerInput>(
-    config,
-    'private',
-    (url, _headers, input) => {
-      const load = input.load ?? config.load;
-      if (!load) {
-        throw new Error('createPrivateOptimizer needs a `load`');
-      }
-      const src = url.pathname;
-      // A path the URL parser rewrites (`\`, `..`) could name one image to the app's route and another to the cache.
-      if (typeof input.url === 'string' && writtenPath(input.url) !== src) {
-        return 'Bad request';
-      }
-      return { name: src, load: etag => load(src, etag) };
-    }
-  );
 };

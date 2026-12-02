@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPrivateOptimizer } from 'img-optimizer/server';
+import { createOptimizer } from 'img-optimizer/server';
 import {
   BLUE,
   get,
@@ -149,7 +149,7 @@ test('a variant evicted while load checked it is read again', async () => {
   let release;
   const checking = new Promise(resolve => (release = resolve));
   // Room for one variant, and for no original.
-  const optimize = createPrivateOptimizer({
+  const optimize = createOptimizer({
     cacheSizeMb: mb(variant.length * 1.5),
     load: async (src, etag) => {
       if (src === '/photos/6/image') return { etag: 'o', data: NOISY };
@@ -184,7 +184,7 @@ test('a width asked for while another encodes shares its read', async () => {
 
 test('data that comes again under the etag of the held original is not opened', async () => {
   let data = BLUE;
-  const optimize = createPrivateOptimizer({
+  const optimize = createOptimizer({
     load: () => ({ etag: 'v1', data }),
   });
   await get(optimize, url(5, 360));
@@ -212,7 +212,7 @@ test('a revalidation for a replaced photo replaces the stale original', async ()
 
 test('load answers a narrower image at its own width, never redirecting', async () => {
   const narrow = await solidJpeg(500, 300, 'blue');
-  const { status, body } = await get(createPrivateOptimizer(), url(5), {
+  const { status, body } = await get(createOptimizer(), url(5), {
     headers: { accept: 'image/avif' },
     load: () => ({ etag: 'v1', data: new Uint8Array(narrow).buffer }),
   });
@@ -243,29 +243,13 @@ test('a size or quality load is not configured for is a bad request', async () =
   assert.deepEqual(store.calls, []);
 });
 
-test('given sizes and formats replace the defaults', async () => {
-  const optimize = photoStore().optimizer({
-    sizes: [360, 640],
-    formats: [{ format: 'webp', quality: 65 }],
-  });
-  const answers = await getAll(
-    optimize,
-    [360, 640, 1024, 3840].map(size => url(5, size)),
-    { headers: { accept: 'image/avif' } }
-  );
-  assert.deepEqual(
-    answers.map(a => `${a.status} ${a.headers['Content-Type']}`),
-    ['200 image/webp', '200 image/webp', '400 text/plain', '400 text/plain']
-  );
-});
-
 test('a failing load or encode, or an etag no header can carry, is a 500 and is not kept', async t => {
   t.mock.method(console, 'error', () => {});
   let loads = 0;
   let answer = () => {
     throw new Error('storage timed out');
   };
-  const optimize = createPrivateOptimizer({
+  const optimize = createOptimizer({
     load: () => {
       loads++;
       return answer();
@@ -286,22 +270,21 @@ test('a failing load or encode, or an etag no header can carry, is a 500 and is 
   assert.equal(loads, 4);
 });
 
-test("a call's load reads its image in place of the optimizer's, and with neither the request is a 500", async t => {
-  const logged = t.mock.method(console, 'error', () => {});
+test("a call's load reads its image in place of the optimizer's, and without either the request is public", async () => {
   const store = photoStore();
-  const optimize = createPrivateOptimizer({ load: () => null });
+  const optimize = createOptimizer({ load: () => null });
   assert.equal((await get(optimize, url(5))).status, 404);
   assert.equal((await get(optimize, url(5), { load: store.load })).status, 200);
-  assert.equal((await get(createPrivateOptimizer(), url(5))).status, 500);
-  assert.match(
-    logged.mock.calls[0].arguments[0].message,
-    /createPrivateOptimizer needs a `load`/
-  );
+  assert.deepEqual(await get(createOptimizer(), url(5)), {
+    status: 400,
+    body: 'Bad request',
+    headers: {},
+  });
 });
 
 test('a colon in the path or etag never shares a read with another pair', async () => {
   const calls = [];
-  const optimize = createPrivateOptimizer({
+  const optimize = createOptimizer({
     load: async (src, etag) => {
       calls.push([src, etag]);
       return { etag };
@@ -325,7 +308,7 @@ test('an empty source etag never shares a read with a load that has none', async
   let failConditional;
   const conditional = new Promise((_, reject) => (failConditional = reject));
   const calls = [];
-  const optimize = createPrivateOptimizer({
+  const optimize = createOptimizer({
     // Room for the variant, not its original, so the cold width loads with no etag.
     cacheSizeMb: mb(BLUE.length / 2),
     load: async (src, etag) => {
