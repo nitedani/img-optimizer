@@ -108,7 +108,11 @@ const createPipeline = <I extends Pick<OptimizerInput, 'url' | 'headers'>>(
         return text(400, 'Bad request');
       }
       // Omitted and unlisted qualities share a slot, bounding a ?quality= sweep.
-      const slot = config.qualities?.includes(quality) ? quality : DEFAULT_SLOT;
+      const listedQuality = config.qualities?.includes(quality);
+      const slot = listedQuality ? quality : DEFAULT_SLOT;
+      // 0.0.4's public slot holds the first quality asked for; a private one, the format's.
+      const encodeQuality =
+        listedQuality || !isPrivate ? quality : defaultQuality;
       const variant = `${format}-${width}-${slot}`;
       const { name, load } = source;
       const tags = isPrivate ? parseEntityTags(headers['if-none-match']) : [];
@@ -151,7 +155,7 @@ const createPipeline = <I extends Pick<OptimizerInput, 'url' | 'headers'>>(
               return own;
             }
           }
-          return image.encode(format, width, quality);
+          return image.encode(format, width, encodeQuality);
         });
       }
       const result = await encoded;

@@ -362,6 +362,25 @@ test('an empty source etag never shares a read with a load that has none', async
   assert.deepEqual(calls, [undefined, '', undefined]);
 });
 
+test("an unlisted quality is encoded at the format's own, as its default slot says, and a listed one as asked", async () => {
+  const store = photoStore(NOISY);
+  const [unlisted, omitted] = await getEach(store.optimizer(), [
+    url(5, 640, '&quality=1'),
+    url(5),
+  ]);
+  const own = await get(photoStore(NOISY).optimizer(), url(5));
+  const listed = await get(
+    photoStore(NOISY).optimizer({ qualities: [1] }),
+    url(5, 640, '&quality=1')
+  );
+  // Lengths: a failed deepEqual of the bytes takes longer to diff than the test may run.
+  assert.deepEqual(
+    [unlisted.body.length, omitted.body.length],
+    [own.body.length, own.body.length]
+  );
+  assert.ok(listed.body.length < own.body.length);
+});
+
 test('an ETag names its quality slot, which a cold cache confirms', async () => {
   const store = photoStore();
   const options = { qualities: [60] };
