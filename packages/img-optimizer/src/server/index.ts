@@ -159,7 +159,8 @@ export const createOptimizer = (options?: OptimizerOptions) => {
       const encodeQuality =
         listedQuality || !isPrivate ? quality : defaultQuality;
       const variant = `${format}-${width}-${slot}`;
-      const { name } = source;
+      // One cache serves both kinds: a public `?src=` never shares an entry with a private path.
+      const name = `${isPrivate ? 'private' : 'public'}:${source.name}`;
       const tags = isPrivate ? parseEntityTags(headers['if-none-match']) : [];
       // An etag the cache or the browser holds lets load answer without the data.
       let read = await cache.read(

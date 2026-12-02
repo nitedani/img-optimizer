@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createOptimizer } from 'img-optimizer/server';
 import {
+  assets,
   BLUE,
   get,
   getAll,
@@ -280,6 +281,20 @@ test("a call's load reads its image in place of the optimizer's, and without eit
     body: 'Bad request',
     headers: {},
   });
+});
+
+test('a public src equal to a private path is read for itself, whatever etag load returns', async () => {
+  const optimize = createOptimizer();
+  const load = () => ({ etag: '', data: BLUE });
+  const loadStaticAsset = assets(RED);
+  const path = '/photos/5/image';
+  const privately = await get(optimize, `${path}?size=640`, { load });
+  const publicly = await get(optimize, `/img-optimizer?src=${path}&size=640`, {
+    loadStaticAsset,
+  });
+  assert.deepEqual([privately.status, publicly.status], [200, 200]);
+  assert.deepEqual(loadStaticAsset.reads, [path]);
+  assert.notEqual(publicly.body, privately.body);
 });
 
 test('a colon in the path or etag never shares a read with another pair', async () => {
