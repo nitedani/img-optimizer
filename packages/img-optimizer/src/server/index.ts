@@ -95,7 +95,7 @@ export const createOptimizer = ({
       const headers = parseHeaders(input.headers);
       const width = Number(url.searchParams.get('size'));
       const listed = sizes.includes(width);
-      if (!(width > 0) || (load && !listed)) {
+      if (!Number.isInteger(width) || width <= 0 || (load && !listed)) {
         return text(400, BAD_REQUEST);
       }
 
@@ -117,9 +117,8 @@ export const createOptimizer = ({
       } else {
         // A path is the app's own image, on the host and port the request came to.
         const app = new URL(`http://${headers['host'] || url.host}`);
-        const { hostname } = src.startsWith('/')
-          ? new URL(src, app)
-          : new URL(src);
+        // Checked as a whole: a src like `//other.host/..` is still a path on this host.
+        const { hostname } = src.startsWith('/') ? app : new URL(src);
         const allowed =
           domains === true ||
           domains.some(d => hostname === d || hostname.endsWith(`.${d}`));

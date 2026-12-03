@@ -222,8 +222,14 @@ test('a domain matches itself and its subdomains, not names that end like it', a
 test('a size that is no positive number is refused before any read', async () => {
   const loadStaticAsset = assets(BLUE);
   const optimize = createOptimizer({ loadStaticAsset });
-  const answers = await getAll(optimize, [url(-360), url(0), url('640abc')]);
-  assert.deepEqual(statuses(answers), [400, 400, 400]);
+  const answers = await getAll(optimize, [
+    url(-360),
+    url(0),
+    url('640abc'),
+    url(360.5),
+    url('Infinity'),
+  ]);
+  assert.deepEqual(statuses(answers), Array(5).fill(400));
   assert.deepEqual(loadStaticAsset.reads, []);
 });
 
@@ -248,4 +254,31 @@ test('a cached image is measured once', async t => {
   const measured = t.mock.method(sharp.prototype, 'metadata');
   await getEach(optimize, [url(360), url(640), url(1600)]);
   assert.equal(measured.mock.callCount(), 0);
+});
+
+test('a src that only looks like another host is checked as this host', async () => {
+  const loadStaticAsset = assets(BLUE);
+  const optimize = createOptimizer({
+    domains: ['cdn.example.com'],
+    loadStaticAsset,
+  });
+  const srcs = [
+    '//cdn.example.com/../photo.jpg',
+    '/\\cdn.example.com/../photo.jpg',
+  ];
+  const answers = await getAll(
+    optimize,
+    srcs.map(src => imageUrl(encodeURIComponent(src), 360))
+  );
+  assert.deepEqual(
+    answers.map(a => a.body),
+    Array(2).fill('Bad request, the domain localhost is not allowed')
+  );
+  // A url of another scheme names no host either.
+  const other = await get(
+    optimize,
+    'x:@cdn.example.com:3000/img-optimizer?src=/photo.jpg&size=360'
+  );
+  assert.equal(other.status, 400);
+  assert.deepEqual(loadStaticAsset.reads, []);
 });

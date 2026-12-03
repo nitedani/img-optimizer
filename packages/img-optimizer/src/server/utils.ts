@@ -2,6 +2,7 @@ import got from 'got';
 import { OptimizerInput, StaticAssetLoader } from './types.js';
 
 const LOCALHOST = 'http://localhost';
+const HTTP = /^https?:$/;
 
 export const parseHeaders = (headers: OptimizerInput['headers'] = {}) => {
   const result: Record<string, string> = {};
@@ -21,7 +22,11 @@ export const parseUrl = (url: string | URL) => {
   if (url instanceof URL) {
     return url;
   }
-  const { port, pathname, search } = new URL(url, LOCALHOST);
+  const { protocol, port, pathname, search } = new URL(url, LOCALHOST);
+  // Any other scheme has a path that need not start with `/`, which would name another host here.
+  if (!HTTP.test(protocol)) {
+    throw new TypeError(`Invalid URL: ${url}`);
+  }
   return new URL(LOCALHOST + (port && `:${port}`) + pathname + search);
 };
 
