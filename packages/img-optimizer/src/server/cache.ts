@@ -21,15 +21,23 @@ export class ImageCache {
     this.trim();
   }
 
-  delete(key: string) {
-    this.images.delete(key);
+  /** Forgets `key`, or only `image` if given and still cached under it. */
+  delete(key: string, image?: OptimizedImage) {
+    if (!image || this.images.get(key) === image) {
+      this.images.delete(key);
+    }
   }
 
   /** Evicts until the rest fits; called again whenever an image grows. */
   trim() {
     let total = 0;
-    for (const image of this.images.values()) {
-      total += image.bytes;
+    for (const [key, image] of this.images) {
+      // An image larger than the whole budget goes alone, sparing the others.
+      if (image.bytes > this.maxBytes) {
+        this.images.delete(key);
+      } else {
+        total += image.bytes;
+      }
     }
     // A Map iterates in insertion order: least recently used first.
     for (const [key, image] of this.images) {

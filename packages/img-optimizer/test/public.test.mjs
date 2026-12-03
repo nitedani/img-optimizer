@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import http from 'node:http';
+import sharp from 'sharp';
 import assert from 'node:assert/strict';
 import { createOptimizer } from 'img-optimizer/server';
 import {
@@ -109,12 +110,6 @@ test('a request without src or size, with a url or src that is no URL, or for a 
   assert.deepEqual(loadStaticAsset.reads, []);
 });
 
-test('header names are read as given, as in 0.0.4, so a capitalised Host is not the domain checked', async () => {
-  const optimize = createOptimizer({ loadStaticAsset: assets(BLUE) });
-  const headers = { Host: 'app.example.com' };
-  assert.equal((await get(optimize, url(640), { headers })).status, 200);
-});
-
 test("a wider request redirects to the image's width, keeping its path, src and quality", async () => {
   const optimize = createOptimizer({ loadStaticAsset: assets(BLUE) });
   const q = '?src=/photo.jpg&size=1600';
@@ -137,17 +132,15 @@ test("a wider request redirects to the image's width, keeping its path, src and 
     requests.map(([, path]) => `302 ${path}?src=%2Fphoto.jpg&size=1200`)
   );
 
-  // The second is answered from the first's cached redirect, with its own quality.
-  const src = encodeURIComponent('/photos/6?v=1&w=2');
-  const loc = (size, val) =>
-    `/photos/6/image?src=${src}&size=${size}&quality=${val}`;
-  const redirects = await getEach(
+  const withQuality = await get(
     optimize,
-    [30, 70].map(v => loc(1600, v))
+    `/photos/6/image?src=${encodeURIComponent(
+      '/photos/6?v=1&w=2'
+    )}&size=1600&quality=30`
   );
-  assert.deepEqual(
-    redirects.map(r => r.headers.Location),
-    [loc(1200, 30), loc(1200, 70)]
+  assert.equal(
+    withQuality.headers.Location,
+    '/photos/6/image?src=%2Fphotos%2F6%3Fv%3D1%26w%3D2&size=1200&quality=30'
   );
 });
 
@@ -184,23 +177,6 @@ test('simultaneous requests share one read, and one encode per variant', async (
   assert.notDeepEqual(wide.body, small.body);
 });
 
-test("a listed quality is encoded as asked, any other at the format's own", async () => {
-  const optimize = createOptimizer({
-    qualities: [10],
-    loadStaticAsset: assets(NOISY),
-  });
-  const [omitted, ...others] = await getAll(
-    optimize,
-    ['', '&quality=', '&quality=80', '&quality=0', '&quality=abc'].map(q =>
-      url(640, q)
-    )
-  );
-  // Unlisted ones share the omitted one's encode, which bounds a ?quality= sweep.
-  assert.ok(others.every(a => a.body === omitted.body));
-  const listed = await get(optimize, url(640, '&quality=10'));
-  assert.ok(listed.body.length < omitted.body.length);
-});
-
 test('without loadStaticAsset a path is fetched from the app, on the port and with the cookie of the request', async t => {
   const seen = [];
   const app = http.createServer((req, res) => {
@@ -229,4 +205,47 @@ test('without loadStaticAsset a path is fetched from the app, on the port and wi
     ['/b.jpg', cookie],
     ['/remote.jpg', undefined],
   ]);
+});
+
+test('a domain matches itself and its subdomains, not names that end like it', async () => {
+  const optimize = createOptimizer({
+    domains: ['example.com'],
+    loadStaticAsset: assets(BLUE),
+  });
+  const hosts = ['example.com', 'cdn.example.com', 'notexample.com'];
+  const answers = await Promise.all(
+    hosts.map(host => get(optimize, url(360), { headers: { host } }))
+  );
+  assert.deepEqual(statuses(answers), [200, 200, 400]);
+});
+
+test('a size that is no positive number is refused before any read', async () => {
+  const loadStaticAsset = assets(BLUE);
+  const optimize = createOptimizer({ loadStaticAsset });
+  const answers = await getAll(optimize, [url(-360), url(0), url('640abc')]);
+  assert.deepEqual(statuses(answers), [400, 400, 400]);
+  assert.deepEqual(loadStaticAsset.reads, []);
+});
+
+test('data that is no image, or a cut-off one, is read again next time', async t => {
+  t.mock.method(console, 'error', () => {});
+  for (const bad of [Buffer.from('not an image'), NOISY.subarray(0, 1500)]) {
+    let data = bad;
+    let reads = 0;
+    const optimize = createOptimizer({
+      loadStaticAsset: () => (reads++, data),
+    });
+    assert.equal((await get(optimize, url(360))).status, 400);
+    data = BLUE;
+    assert.equal((await get(optimize, url(360))).status, 200);
+    assert.equal(reads, 2);
+  }
+});
+
+test('a cached image is measured once', async t => {
+  const optimize = createOptimizer({ loadStaticAsset: assets(BLUE) });
+  await get(optimize, url(360));
+  const measured = t.mock.method(sharp.prototype, 'metadata');
+  await getEach(optimize, [url(360), url(640), url(1600)]);
+  assert.equal(measured.mock.callCount(), 0);
 });

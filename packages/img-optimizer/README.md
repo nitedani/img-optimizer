@@ -90,8 +90,8 @@ This library requires the Sharp native dependecies to be present at runtime. The
 
 
 createOptimizer options (a given array replaces the default one):
-- <b>load?: (src, etag) => { etag, data } | { etag } | null</b><br> reads the image at the URL's pathname `src`, and makes every request it serves private (see [Private images](#private-images)). `etag` is the one the cache holds, or `undefined`. Return `{ etag, data }` with an `etag` that changes whenever the image does (e.g. its S3 ETag without the quotes), just `{ etag }` when the given one is still current, or `null` for a 404. A `load` passed to `optimize({ url, headers, load })` reads that request's image instead.
-- <b>cacheSizeMb?: number</b><br> img-optimizer caches each image with the compressed versions made from it. This option sets the upper limit of the cache size in megabytes; the least recently used images are dropped first. default: 50
+- <b>load?: (src, etag) => { etag, data } | { etag } | null</b><br> reads the image at the URL's pathname `src`, and makes every request it serves private (see [Private images](#private-images)). `etag` is the one the cache holds, or `undefined`. Return `{ etag, data }` with an `etag` that changes whenever the image does and holds no `"` (e.g. its S3 ETag without the quotes), just `{ etag }` when the given one is still current, or `null` for a 404. A `load` passed to `optimize({ url, headers, load })` reads that request's image instead.
+- <b>cacheSizeMb?: number</b><br> img-optimizer caches each image with the compressed versions made from it. This option sets the upper limit of the cache size in megabytes; the least recently used images are dropped first, and an image larger than the whole cache is not kept. default: 50
 - <b>sizes?: number[]</b><br> img-optimizer can be restricted to only serve specific sizes(width). If the size is not allowed, a 400 bad response will be returned. default: [360, 640, 1024, 1280, 1600, 1920, 2560, 3840]
 - <b>qualities?: readonly number[]</b><br> `?quality=` values (1-100) served as asked. Any other quality is served at the format's own. default: none
 - <b>formats?: Format[]</b><br> default: [
@@ -104,7 +104,7 @@ createOptimizer options (a given array replaces the default one):
         quality: 65
       }
     ]
-- <b>domains?: string[] | true</b><br> the domains configuration can be used to provide a list of allowed hostnames for external images. Setting it to true removes the restriction. A path such as `/test-8k.jpg` is checked as the request's own host. default: ['localhost']
+- <b>domains?: string[] | true</b><br> the domains configuration can be used to provide a list of allowed hostnames for external images; `example.com` also allows its subdomains, such as `cdn.example.com`. Setting it to true removes the restriction. A path such as `/test-8k.jpg` is checked as the request's own host. default: ['localhost']
 
 ### Private images
 

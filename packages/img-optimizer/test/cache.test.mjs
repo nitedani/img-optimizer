@@ -1,7 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createOptimizer } from 'img-optimizer/server';
-import { assets, getEach, imageUrl, mb, NOISY } from './fixtures.mjs';
+import {
+  assets,
+  getEach,
+  imageUrl,
+  mb,
+  NOISY,
+  solidJpeg,
+} from './fixtures.mjs';
+
+const SMALL = await solidJpeg(400, 300, 'blue');
 
 const url = (src, size = 360) => imageUrl(`/${src}.jpg`, size);
 
@@ -38,4 +47,21 @@ test('an image whose variants outgrow the cache is evicted', async () => {
     mb(NOISY.length * 1.2)
   );
   assert.deepEqual(reads, ['/a.jpg', '/a.jpg']);
+});
+
+test('an image larger than the cache is dropped alone, sparing the others', async () => {
+  const loadStaticAsset = src => {
+    loadStaticAsset.reads.push(src);
+    return src === '/big.jpg' ? NOISY : SMALL;
+  };
+  loadStaticAsset.reads = [];
+  const optimize = createOptimizer({
+    cacheSizeMb: mb(SMALL.length * 4),
+    loadStaticAsset,
+  });
+  await getEach(
+    optimize,
+    ['a', 'b', 'big', 'a', 'b'].map(src => url(src))
+  );
+  assert.deepEqual(loadStaticAsset.reads, ['/a.jpg', '/b.jpg', '/big.jpg']);
 });

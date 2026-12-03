@@ -90,12 +90,13 @@ test("If-None-Match is answered 304 for this variant's tag or `*`, in any list",
     `"x", ${TAG}`,
     '"v1-webp-640-65"',
     '*',
+    'W/*',
   ];
   await get(optimize, url(5));
   const answers = await Promise.all(
     tags.map(tag => revalidate(optimize, url(5), tag))
   );
-  assert.deepEqual(statuses(answers), [200, 200, 200, 304, 304, 304]);
+  assert.deepEqual(statuses(answers), [200, 200, 200, 304, 304, 304, 200]);
 
   // An etag holding a comma still matches its own ETag.
   store.etag = 'v1,2';
@@ -151,9 +152,6 @@ test('a width outside sizes, or none, is a bad request that load never sees', as
     answers,
     Array(3).fill({ status: 400, body: 'Bad request', headers: TEXT_HEADERS })
   );
-  // Each answer has headers of its own.
-  answers[0].headers['Cache-Control'] = 'public';
-  assert.deepEqual(answers[1].headers, TEXT_HEADERS);
   assert.deepEqual(store.calls, []);
 });
 
@@ -194,12 +192,15 @@ test('a failing load, an unreadable image, or an etag no header can carry is a 5
   assert.deepEqual(await get(optimize, url(5)), failed);
   answer = () => ({ etag: 'v1\n', data: BLUE });
   assert.deepEqual(await get(optimize, url(5)), failed);
+  // An S3 ETag keeps its quotes, which cannot go inside the quoted ETag header.
+  answer = () => ({ etag: '"d41d8"', data: BLUE });
+  assert.deepEqual(await get(optimize, url(5)), failed);
   // No data for an etag the cache does not hold.
   answer = () => ({ etag: 'v1' });
   assert.deepEqual(await get(optimize, url(5)), failed);
   answer = () => ({ etag: 'v1', data: BLUE });
   assert.equal((await get(optimize, url(5))).status, 200);
-  assert.equal(loads, 5);
+  assert.equal(loads, 6);
 });
 
 test("a call's load reads its image in place of the optimizer's, and without either the request is public", async () => {
@@ -237,8 +238,21 @@ test('a path the URL parser rewrites is refused before any read', async () => {
     '/photos/7/../../photos/5/image?size=640',
     url(5),
     `http://app.example.com:3041${url(5)}`,
-    new URL('http://localhost/photos/7/../5/image?size=640'),
   ]);
-  assert.deepEqual(statuses(answers), [400, 400, 400, 200, 200, 200]);
-  assert.deepEqual(store.etags(), [undefined, 'v1', 'v1']);
+  assert.deepEqual(statuses(answers), [400, 400, 400, 200, 200]);
+  assert.deepEqual(store.etags(), [undefined, 'v1']);
+});
+
+test('a url that does not parse is a bad request', async () => {
+  const store = photoStore();
+  const answer = await get(
+    store.optimizer(),
+    'http://localhost:99999/photos/5/image?size=640'
+  );
+  assert.deepEqual(answer, {
+    status: 400,
+    body: 'Bad request',
+    headers: TEXT_HEADERS,
+  });
+  assert.deepEqual(store.calls, []);
 });

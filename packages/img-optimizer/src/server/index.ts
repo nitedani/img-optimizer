@@ -1,68 +1,50 @@
 import { validateHeaderValue } from 'node:http';
 import { ImageCache } from './cache.js';
-import {
-  appHost,
-  matchesTag,
-  parseHeaders,
-  parseUrl,
-  pickFormat,
-  redirectLocation,
-  writtenPath,
-} from './http.js';
 import { OptimizedImage } from './image.js';
-import { loadBuffer } from './loadBuffer.js';
 import {
-  Format,
   LoadedImage,
   OptimizerInput,
   OptimizerOptions,
   OptimizerResult,
 } from './types.js';
+import { loadBuffer, parseHeaders, parseUrl } from './utils.js';
 
-const BYTES_PER_MB = 1024 * 1024;
+// One entity tag of an If-None-Match list: `*`, or a quoted tag, weak or not, which may hold commas.
+const ENTITY_TAG = /(?:^|,)\s*(?:(?:W\/)?("[^"]*")|(\*))(?=\s*(?:,|$))/g;
+// The scheme and host of a full url string: what follows is its path as written.
+const ORIGIN = /^[a-z][a-z\d+.-]*:\/\/[^/?\\]*/i;
+// Two leading slashes would send a redirect to another host.
+const LEADING_SLASHES = /^\/+/;
 const BAD_REQUEST = 'Bad request';
-const NOT_FOUND = 'Not found';
-const SERVER_ERROR = 'Internal server error';
-const KEPT_FOR_A_YEAR = 'public, max-age=31536000, immutable';
-const KEPT_FOR_A_DAY = 'private, max-age=86400';
-const REVALIDATED = 'private, no-cache';
-const NO_SNIFF = { 'X-Content-Type-Options': 'nosniff' };
 const PRIVATE_TEXT = {
   'Content-Type': 'text/plain',
   'Cache-Control': 'private, no-store',
-  ...NO_SNIFF,
-};
-const DEFAULTS = {
-  sizes: [360, 640, 1024, 1280, 1600, 1920, 2560, 3840],
-  qualities: [] as readonly number[],
-  cacheSizeMb: 50,
-  formats: [
-    { format: 'avif', quality: 45 },
-    { format: 'webp', quality: 65 },
-  ] as Format[],
-  domains: ['localhost'] as string[] | true,
+  'X-Content-Type-Options': 'nosniff',
 };
 
-/** Reads one source: with the etag held of it, it may answer without the data. */
-type Source = {
-  key: string;
-  load: (etag?: string) => Promise<LoadedImage | null>;
-};
+/** Reads one source: given the etag the cache holds, it may answer without the data. */
+type Read = (etag?: string) => Promise<LoadedImage | null>;
 
 /** Optimizes the `?src=` images anyone may see, and through `load` the images of routes the app guards. */
-export const createOptimizer = (options: OptimizerOptions = {}) => {
-  const given = Object.entries(options).filter(([, v]) => v !== undefined);
-  const config = {
-    ...DEFAULTS,
-    ...(Object.fromEntries(given) as OptimizerOptions),
-  };
-  const cache = new ImageCache(config.cacheSizeMb * BYTES_PER_MB);
+export const createOptimizer = ({
+  load: optimizerLoad,
+  loadStaticAsset: optimizerLoadStaticAsset,
+  sizes = [360, 640, 1024, 1280, 1600, 1920, 2560, 3840],
+  qualities = [],
+  cacheSizeMb = 50,
+  formats = [
+    { format: 'avif', quality: 45 },
+    { format: 'webp', quality: 65 },
+  ],
+  domains = ['localhost'],
+}: OptimizerOptions = {}) => {
+  const cache = new ImageCache(cacheSizeMb * 1024 * 1024);
   const loading = new Map<string, Promise<OptimizedImage | null>>();
 
-  /** The image at its current etag: cached while `load` says it is current. */
-  const refresh = async ({ key, load }: Source) => {
+  /** The image at its current etag: cached while `read` says it is current. */
+  const refresh = async (key: string, read: Read) => {
     const cached = cache.get(key);
-    const loaded = await load(cached?.etag);
+    const loaded = await read(cached?.etag);
     if (!loaded) {
       cache.delete(key);
       return null;
@@ -73,7 +55,11 @@ export const createOptimizer = (options: OptimizerOptions = {}) => {
     if (!loaded.data) {
       throw new Error(`load returned no data for ${key}`);
     }
+    // The etag goes into a quoted ETag header.
     validateHeaderValue('ETag', loaded.etag);
+    if (loaded.etag.includes('"')) {
+      throw new Error(`load returned an etag with a quote for ${key}`);
+    }
     const image = new OptimizedImage(loaded.etag, loaded.data);
     // Only an image sharp can read is kept: data it cannot read is read again next time.
     await image.width();
@@ -81,114 +67,116 @@ export const createOptimizer = (options: OptimizerOptions = {}) => {
     return image;
   };
 
-  /** Simultaneous requests for one source share its load. */
-  const current = (source: Source) => {
-    let pending = loading.get(source.key);
+  /** Simultaneous requests for one source share its read. */
+  const current = (key: string, read: Read) => {
+    let pending = loading.get(key);
     if (!pending) {
-      pending = refresh(source).finally(() => loading.delete(source.key));
-      loading.set(source.key, pending);
+      pending = refresh(key, read).finally(() => loading.delete(key));
+      loading.set(key, pending);
     }
     return pending;
   };
 
-  /** The image at the request's pathname, read by `load`. */
-  const privateSource = (
-    url: URL,
-    input: OptimizerInput,
-    load: NonNullable<OptimizerOptions['load']>
-  ): Source | string => {
-    const src = url.pathname;
-    // A path the URL parser rewrites (`\`, `..`) could name one image to the app's route and another to the cache.
-    if (typeof input.url === 'string' && writtenPath(input.url) !== src) {
-      return BAD_REQUEST;
-    }
-    return { key: `private:${src}`, load: async etag => load(src, etag) };
-  };
-
-  /** The `?src=` image, fetched from its URL or read from the app. It never changes, so once cached it is not read again. */
-  const publicSource = (
-    url: URL,
-    headers: Record<string, string>,
-    input: OptimizerInput
-  ): Source | string => {
-    const src = url.searchParams.get('src');
-    if (!src) {
-      return BAD_REQUEST;
-    }
-    // A path is the app's own image, on the host and port the request came to.
-    const { host, port } = appHost(url, headers['host'], process.env.PORT);
-    const { hostname } = new URL(
-      src.startsWith('/') ? `http://${host}${src}` : src
-    );
-    const { domains } = config;
-    if (domains !== true && !domains.some(d => hostname.endsWith(d))) {
-      return `${BAD_REQUEST}, the domain ${hostname} is not allowed`;
-    }
-    const loadStaticAsset = input.loadStaticAsset ?? config.loadStaticAsset;
-    return {
-      key: `public:${src}`,
-      load: async etag =>
-        etag === undefined
-          ? {
-              etag: '',
-              data: await loadBuffer({ src, headers, loadStaticAsset, port }),
-            }
-          : { etag },
-    };
-  };
-
   return async (input: OptimizerInput): Promise<OptimizerResult> => {
     // A request served through a `load` is private.
-    const load = input.load ?? config.load;
+    const load = input.load ?? optimizerLoad;
     const text = (status: number, body: string) => ({
       status,
       body,
       headers: load ? { ...PRIVATE_TEXT } : {},
     });
+    let url: URL;
     try {
-      const url = parseUrl(input.url);
+      url = parseUrl(input.url);
+    } catch {
+      return text(400, BAD_REQUEST);
+    }
+    try {
       const headers = parseHeaders(input.headers);
-      const width = parseInt(url.searchParams.get('size') ?? '', 10);
-      const listed = config.sizes.includes(width);
-      if (!width || (load && !listed)) {
+      const width = Number(url.searchParams.get('size'));
+      const listed = sizes.includes(width);
+      if (!(width > 0) || (load && !listed)) {
         return text(400, BAD_REQUEST);
       }
-      const source = load
-        ? privateSource(url, input, load)
-        : publicSource(url, headers, input);
-      if (typeof source === 'string') {
-        return text(400, source);
+
+      // A private image is the one at the request's path, a public one its `?src=`.
+      const src = load ? url.pathname : url.searchParams.get('src');
+      if (!src) {
+        return text(400, BAD_REQUEST);
       }
-      const { format, quality: formatQuality } = pickFormat(
-        config.formats,
-        headers['accept']
-      );
+      let read: Read;
+      if (load) {
+        // A path the URL parser rewrites (`\`, `..`) could name one image to the app's route and another to the cache.
+        if (
+          typeof input.url === 'string' &&
+          input.url.replace(ORIGIN, '').split('?')[0] !== src
+        ) {
+          return text(400, BAD_REQUEST);
+        }
+        read = async etag => load(src, etag);
+      } else {
+        // A path is the app's own image, on the host and port the request came to.
+        const app = new URL(`http://${headers['host'] || url.host}`);
+        const { hostname } = src.startsWith('/')
+          ? new URL(src, app)
+          : new URL(src);
+        const allowed =
+          domains === true ||
+          domains.some(d => hostname === d || hostname.endsWith(`.${d}`));
+        if (!allowed) {
+          return text(
+            400,
+            `${BAD_REQUEST}, the domain ${hostname} is not allowed`
+          );
+        }
+        const port = Number(url.port || app.port || process.env.PORT);
+        const loadStaticAsset =
+          input.loadStaticAsset ?? optimizerLoadStaticAsset;
+        // A public image never changes: once cached, it is not read again.
+        read = async etag =>
+          etag === undefined
+            ? {
+                etag: '',
+                data: await loadBuffer({
+                  src,
+                  headers,
+                  loadStaticAsset,
+                  port: port || undefined,
+                }),
+              }
+            : { etag };
+      }
+
+      // A request without an Accept header is answered as one that accepts webp.
+      const accept = headers['accept'] ?? 'webp';
+      const { format, quality: formatQuality } =
+        formats.find(f => accept.includes(f.format)) || formats[0];
       // Only listed qualities are encoded apart, which bounds what a ?quality= sweep can cache.
       const asked = Number(url.searchParams.get('quality'));
-      const quality = config.qualities.includes(asked) ? asked : formatQuality;
+      const quality = qualities.includes(asked) ? asked : formatQuality;
 
-      const image = await current(source);
+      const key = `${load ? 'private' : 'public'}:${src}`;
+      const image = await current(key, read);
       if (!image) {
-        return text(404, NOT_FOUND);
+        return text(404, 'Not found');
       }
 
-      let cacheHeaders: Record<string, string> = {
-        'Cache-Control': KEPT_FOR_A_YEAR,
-      };
+      let cacheHeaders: Record<string, string>;
       if (load) {
         const tag = `"${image.etag}-${format}-${width}-${quality}"`;
         cacheHeaders = {
           ETag: `W/${tag}`,
           'Cache-Control':
             url.searchParams.get('v') === image.etag
-              ? KEPT_FOR_A_DAY
-              : REVALIDATED,
+              ? 'private, max-age=86400'
+              : 'private, no-cache',
           Vary: 'Accept',
         };
-        if (matchesTag(headers['if-none-match'], tag)) {
+        const held = (headers['if-none-match'] ?? '').matchAll(ENTITY_TAG);
+        if (Array.from(held).some(([, quoted]) => !quoted || quoted === tag)) {
           return { status: 304, body: null, headers: cacheHeaders };
         }
-        cacheHeaders = { ...cacheHeaders, ...NO_SNIFF };
+        cacheHeaders['X-Content-Type-Options'] = 'nosniff';
       } else {
         // A public image is also served at its own width, where a wider request is sent.
         const own = await image.width();
@@ -196,14 +184,25 @@ export const createOptimizer = (options: OptimizerOptions = {}) => {
           return text(400, BAD_REQUEST);
         }
         if (width > own) {
-          return {
-            status: 302,
-            body: '',
-            headers: { Location: redirectLocation(url, own) },
-          };
+          const askedParam = url.searchParams.get('quality');
+          const location =
+            url.pathname.replace(LEADING_SLASHES, '/') +
+            `?src=${encodeURIComponent(src)}&size=${own}` +
+            (askedParam ? `&quality=${encodeURIComponent(askedParam)}` : '');
+          return { status: 302, body: '', headers: { Location: location } };
         }
+        cacheHeaders = {
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        };
       }
-      const body = await image.variant(format, width, quality);
+
+      const body = await image
+        .variant(format, width, quality)
+        .catch((error: unknown) => {
+          // Data sharp could open but not decode is read again next time.
+          cache.delete(key, image);
+          throw error;
+        });
       cache.trim();
       return {
         status: 200,
@@ -212,7 +211,7 @@ export const createOptimizer = (options: OptimizerOptions = {}) => {
       };
     } catch (error) {
       console.error(error);
-      return load ? text(500, SERVER_ERROR) : text(400, BAD_REQUEST);
+      return load ? text(500, 'Internal server error') : text(400, BAD_REQUEST);
     }
   };
 };
