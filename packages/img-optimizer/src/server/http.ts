@@ -3,14 +3,12 @@ import { Format, OptimizerInput } from './types.js';
 const LOCALHOST = 'http://localhost';
 // A request without an Accept header is answered as one that accepts webp.
 const DEFAULT_ACCEPT = 'webp';
-// Two leading slashes would send the redirect to another host.
+// Two leading slashes would send a redirect to another host.
 const LEADING_SLASHES = /^\/+/;
-// The quoted tags of an If-None-Match list, which may hold commas, weak or not.
-const ENTITY_TAGS = /(?:^|,)\s*(?:W\/)?("[^"]*")(?=\s*(?:,|$))/g;
-// A browser's etag that `load` may be asked with: not empty, and without the `*` wildcard.
-const SOURCE_ETAG = /^[^*]+$/;
 // The scheme and host of a full url string: what follows is its path as written.
 const ORIGIN = /^[a-z][a-z\d+.-]*:\/\/[^/?\\]*/i;
+// One entity tag of an If-None-Match list, weak or not; a quoted tag may hold commas.
+const ENTITY_TAG = /(?:^|,)\s*(?:W\/)?("[^"]*"|\*)(?=\s*(?:,|$))/g;
 
 export const parseHeaders = (headers: OptimizerInput['headers'] = {}) => {
   const result: Record<string, string> = {};
@@ -58,29 +56,18 @@ export const pickFormat = (formats: Format[], accept = DEFAULT_ACCEPT) =>
   formats.find(({ format }) => accept.includes(format)) || formats[0];
 
 /** The request's own URL at another width: same path, `src` and quality. */
-export const redirectLocation = (url: URL, width: number, quality: number) =>
-  url.pathname.replace(LEADING_SLASHES, '/') +
-  `?src=${encodeURIComponent(url.searchParams.get('src') ?? '')}` +
-  `&size=${width}` +
-  (url.searchParams.get('quality') ? `&quality=${quality}` : '');
-
-/** The tag of one variant: its source's etag, then the variant's name. */
-export const variantTag = (etag: string, variant: string) =>
-  `"${etag}-${variant}"`;
-
-/** The quoted tags in an If-None-Match header, or `['*']` for a bare wildcard. */
-export const parseEntityTags = (ifNoneMatch = '') =>
-  ifNoneMatch.trim() === '*'
-    ? ['*']
-    : Array.from(ifNoneMatch.matchAll(ENTITY_TAGS), match => match[1]);
-
-/** The source etag in a tag the browser kept of this variant, if any. */
-export const browserEtag = (tags: string[], variant: string) => {
-  const suffix = `-${variant}"`;
-  for (const tag of tags) {
-    const etag = tag.endsWith(suffix) ? tag.slice(1, -suffix.length) : '';
-    if (SOURCE_ETAG.test(etag)) {
-      return etag;
-    }
-  }
+export const redirectLocation = (url: URL, width: number) => {
+  const quality = url.searchParams.get('quality');
+  return (
+    url.pathname.replace(LEADING_SLASHES, '/') +
+    `?src=${encodeURIComponent(url.searchParams.get('src') ?? '')}` +
+    `&size=${width}` +
+    (quality ? `&quality=${encodeURIComponent(quality)}` : '')
+  );
 };
+
+/** Whether an If-None-Match header names `tag`, or any tag with `*`. */
+export const matchesTag = (ifNoneMatch = '', tag: string) =>
+  Array.from(ifNoneMatch.matchAll(ENTITY_TAG), match => match[1]).some(
+    held => held === '*' || held === tag
+  );

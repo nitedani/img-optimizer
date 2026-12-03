@@ -7,7 +7,7 @@ export interface LoadedImage {
   data?: ImageBytes;
 }
 
-/** `etag` is the source ETag from the cache or the browser's If-None-Match; `null` answers 404. */
+/** `etag` is the one the cache holds, if any; `null` answers 404. */
 export type ImageLoader = (
   src: string,
   etag?: string
@@ -28,7 +28,7 @@ export interface OptimizerOptions {
   formats?: Format[];
   cacheSizeMb?: number;
   sizes?: number[];
-  /** `?quality=` values cached apart; other values share one cached copy. */
+  /** `?quality=` values served as asked; any other is served at the format's quality. */
   qualities?: readonly number[];
   domains?: string[] | true;
 }

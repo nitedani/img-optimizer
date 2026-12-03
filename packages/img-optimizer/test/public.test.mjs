@@ -184,46 +184,21 @@ test('simultaneous requests share one read, and one encode per variant', async (
   assert.notDeepEqual(wide.body, small.body);
 });
 
-test('unlisted and omitted qualities share one cached copy, listed ones get their own', async () => {
-  const loadStaticAsset = assets(NOISY);
-  const unlisted = createOptimizer({ loadStaticAsset });
-  const eighty = await get(unlisted, url(640, '&quality=80'));
-  const queries = [
-    '',
-    '&quality=',
-    ...Array.from({ length: 100 }, (_, i) => `&quality=${i + 1}`),
-  ];
-  const sweep = await getAll(
-    unlisted,
-    queries.map(q => url(640, q))
+test("a listed quality is encoded as asked, any other at the format's own", async () => {
+  const optimize = createOptimizer({
+    qualities: [10],
+    loadStaticAsset: assets(NOISY),
+  });
+  const [omitted, ...others] = await getAll(
+    optimize,
+    ['', '&quality=', '&quality=80', '&quality=0', '&quality=abc'].map(q =>
+      url(640, q)
+    )
   );
-  // Encoded once, at the first quality asked for.
-  assert.ok(sweep.every(a => a.body === eighty.body));
-  const invalid = await getAll(
-    unlisted,
-    [0, 101, 'abc'].map(q => url(640, `&quality=${q}`))
-  );
-  assert.deepEqual(statuses(invalid), [400, 400, 400]);
-
-  const listed = createOptimizer({ qualities: [60, 80], loadStaticAsset });
-  const seventy = await get(listed, url(640, '&quality=70'));
-  const [sixty, listedEighty, omitted] = await getAll(
-    listed,
-    ['&quality=60', '&quality=80', ''].map(q => url(640, q))
-  );
-  assert.equal(omitted.body, seventy.body);
-  assert.deepEqual(listedEighty.body, eighty.body);
-  assert.notDeepEqual(sixty.body, seventy.body);
-
-  // An omitted quality is the format's own, which is listed here.
-  const ownListed = createOptimizer({ qualities: [65], loadStaticAsset });
-  const other = await get(ownListed, url(640, '&quality=70'));
-  const [own, sixtyFive] = await getAll(ownListed, [
-    url(640),
-    url(640, '&quality=65'),
-  ]);
-  assert.equal(own.body, sixtyFive.body);
-  assert.notDeepEqual(own.body, other.body);
+  // Unlisted ones share the omitted one's encode, which bounds a ?quality= sweep.
+  assert.ok(others.every(a => a.body === omitted.body));
+  const listed = await get(optimize, url(640, '&quality=10'));
+  assert.ok(listed.body.length < omitted.body.length);
 });
 
 test('without loadStaticAsset a path is fetched from the app, on the port and with the cookie of the request', async t => {
