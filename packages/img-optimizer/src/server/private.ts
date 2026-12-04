@@ -15,6 +15,8 @@ import {
   OptimizerResult,
 } from './types.js';
 
+const VERSIONED_CACHE_CONTROL = 'private, max-age=86400';
+const REVALIDATED_CACHE_CONTROL = 'private, no-cache';
 const PRIVATE_TEXT_HEADERS = {
   'Content-Type': 'text/plain',
   'Cache-Control': 'private, no-store',
@@ -56,15 +58,15 @@ export const optimizePrivateImage = async (
     return privateText(400, 'Bad request');
   }
 
-  try {
-    const headers = normalizeHeaders(input.headers);
-    const { format, quality } = negotiateFormatAndQuality(
-      headers['accept'],
-      url.searchParams.get('quality'),
-      config.formats,
-      config.qualities
-    );
+  const headers = normalizeHeaders(input.headers);
+  const { format, quality } = negotiateFormatAndQuality(
+    headers['accept'],
+    url.searchParams.get('quality'),
+    config.formats,
+    config.qualities
+  );
 
+  try {
     const cacheKey = `private:${src}`;
     const image = await config.cache.revalidate(cacheKey, async cachedEtag => {
       const loaded = await load(src, cachedEtag);
@@ -78,12 +80,12 @@ export const optimizePrivateImage = async (
     }
 
     const quotedTag = `"${image.etag}-${format}-${width}-${quality}"`;
+    const isVersioned = url.searchParams.get('v') === image.etag;
     const validationHeaders: Record<string, string> = {
       ETag: `W/${quotedTag}`,
-      'Cache-Control':
-        url.searchParams.get('v') === image.etag
-          ? 'private, max-age=86400'
-          : 'private, no-cache',
+      'Cache-Control': isVersioned
+        ? VERSIONED_CACHE_CONTROL
+        : REVALIDATED_CACHE_CONTROL,
       Vary: 'Accept',
     };
 

@@ -21,16 +21,17 @@ export interface Format {
   format: 'webp' | 'avif';
   quality: number;
 }
+
 export interface OptimizerOptions {
   /** Reads the image at the request's pathname; a request it serves is private. */
   load?: ImageLoader;
   loadStaticAsset?: StaticAssetLoader;
-  formats?: Format[];
+  formats?: readonly Format[];
   cacheSizeMb?: number;
-  sizes?: number[];
+  sizes?: readonly number[];
   /** `?quality=` values served as asked; any other is served at the format's quality. */
   qualities?: readonly number[];
-  domains?: string[] | true;
+  domains?: readonly string[] | true;
 }
 
 export interface OptimizerResult {

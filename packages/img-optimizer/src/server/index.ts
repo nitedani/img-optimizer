@@ -20,6 +20,7 @@ export type {
 } from './types.js';
 
 const BYTES_PER_MB = 1024 * 1024;
+const DEFAULT_CACHE_SIZE_MB = 50;
 const DEFAULT_SIZES: readonly number[] = [
   360, 640, 1024, 1280, 1600, 1920, 2560, 3840,
 ];
@@ -36,7 +37,7 @@ export const createOptimizer = (options: OptimizerOptions = {}) => {
     loadStaticAsset: defaultLoadStaticAsset,
     sizes = DEFAULT_SIZES,
     qualities = [],
-    cacheSizeMb = 50,
+    cacheSizeMb = DEFAULT_CACHE_SIZE_MB,
     formats = DEFAULT_FORMATS,
     domains = DEFAULT_DOMAINS,
   } = options;
