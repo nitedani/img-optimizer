@@ -14,9 +14,12 @@ const IF_NONE_MATCH_TOKEN =
 
 /** Normalizes Fetch `Headers` or a plain header map into a lowercase single-value lookup map. */
 export const normalizeHeaders = (
-  headers: OptimizerInput['headers'] = {}
+  headers?: OptimizerInput['headers']
 ): Record<string, string> => {
   const result: Record<string, string> = {};
+  if (!headers) {
+    return result;
+  }
   const set = (value: string | string[] | undefined, key: string) => {
     result[key.toLowerCase()] = (Array.isArray(value) ? value[0] : value) || '';
   };
