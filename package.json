@@ -1,15 +1,19 @@
 {
-  "name": "img-optimizer",
+  "name": "img-optimizer-monorepo",
   "version": "0.0.5",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "turbo run build",
-    "release": "pnpm build && bumpp package.json packages/*/package.json examples/*/package.json && pnpm -r publish --access=public"
+    "release": "pnpm --recursive --sequential run release --yes",
+    "release:minor": "pnpm --recursive --sequential run release:minor --yes",
+    "release:major": "pnpm --recursive --sequential run release:major --yes",
+    "release:commit": "pnpm --recursive --sequential run release:commit --yes"
   },
   "devDependencies": {
-    "bumpp": "^8.2.1",
+    "@brillout/release-me": "^0.5.12",
     "turbo": "^1.4.6"
   },
+  "packageManager": "pnpm@12.26.0",
   "engines": {}
 }

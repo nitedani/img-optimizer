@@ -8,12 +8,20 @@
     "optimizer"
   ],
   "repository": {
-    "type": "github",
-    "url": "https://github.com/nitedani/img-optimizer"
+    "type": "git",
+    "url": "https://github.com/nitedani/img-optimizer",
+    "directory": "packages/img-optimizer"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "build": "rimraf lib && tsc -b",
-    "test": "tsc -b && node --test test/*.test.mjs"
+    "test": "tsc -b && node --test test/*.test.mjs",
+    "release": "release-me patch",
+    "release:minor": "release-me minor",
+    "release:major": "release-me major",
+    "release:commit": "release-me commit"
   },
   "exports": {
     ".": "./lib/index.js",
@@ -48,6 +56,7 @@
     "arrowParens": "avoid"
   },
   "devDependencies": {
+    "@types/node": "^20.19.0",
     "@types/sharp": "^0.31.0",
     "rimraf": "^3.0.2",
     "typescript": "^4.9.3"
