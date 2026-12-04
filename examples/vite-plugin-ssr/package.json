@@ -2,7 +2,7 @@
   "name": "example-vite-plugin-ssr",
   "type": "module",
   "private": true,
-  "version": "0.0.4",
+  "version": "0.0.5",
   "scripts": {
     "dev": "vite",
     "build": "vavite",
