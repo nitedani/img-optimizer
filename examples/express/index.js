@@ -1,3 +1,5 @@
+import { readFile, stat } from "node:fs/promises";
+import { join, normalize } from "node:path";
 import express from "express";
 import { createSrcSet } from "img-optimizer";
 import { createOptimizer } from "img-optimizer/server";
@@ -20,13 +22,17 @@ app.get("/", (req, res) => {
             <img srcset="${createSrcSet(
               "https://pbs.twimg.com/media/ELSHvYBUUAAH4j1.jpg:large"
             )}" />
+            <img src="/photos/5/image?size=640" />
         </body>
     </html>
     `);
 });
 
 const optimize = createOptimizer({
-  domains: ["pbs.twimg.com"],
+  domains: ["localhost", "pbs.twimg.com"],
+  // Local images come from the public folder only. Without this they are fetched
+  // from this server, private routes included.
+  loadStaticAsset: (src) => readFile(join("public", normalize("/" + src))),
 });
 app.use(express.static("public"));
 app.get("/img-optimizer", async (req, res, next) => {
@@ -35,6 +41,32 @@ app.get("/img-optimizer", async (req, res, next) => {
     headers: req.headers,
   });
   const { body, status, headers } = result;
+  res.status(status).header(headers).send(body);
+});
+
+// A private image: the route decides who may see it, and `load` reads it from storage.
+const photos = new Map([["/photos/5/image", "photos/5.jpg"]]);
+const loadPhoto = async (src, etag) => {
+  const file = photos.get(src);
+  if (!file) {
+    return null;
+  }
+  // The file's modification time changes whenever the photo does.
+  const current = String((await stat(file)).mtimeMs);
+  return etag === current
+    ? { etag }
+    : { etag: current, data: await readFile(file) };
+};
+const requirePhotoAccess = (req, res, next) => {
+  // Check here that the user may see the photo, and answer 403 otherwise.
+  next();
+};
+const optimizePhoto = createOptimizer({ load: loadPhoto });
+app.get("/photos/:id/image", requirePhotoAccess, async (req, res) => {
+  const { body, status, headers } = await optimizePhoto({
+    url: req.originalUrl,
+    headers: req.headers,
+  });
   res.status(status).header(headers).send(body);
 });
 

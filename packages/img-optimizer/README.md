@@ -6,9 +6,9 @@ delivers compressed images to the browser on demand. It prioritizes the [avif](h
 <hr>
 
 Integration examples:
-- [Express](./examples/express/)
-- [Rakkas](./examples/rakkas/)
-- [vite-plugin-ssr](./examples/vite-plugin-ssr/)
+- [Express](https://github.com/nitedani/img-optimizer/tree/main/examples/express)
+- [Rakkas](https://github.com/nitedani/img-optimizer/tree/main/examples/rakkas)
+- [vite-plugin-ssr](https://github.com/nitedani/img-optimizer/tree/main/examples/vite-plugin-ssr)
 
 Integration guide:
 
@@ -20,7 +20,7 @@ import { createOptimizer } from "img-optimizer/server";
 const app = express();
 app.use(express.static("public"));
 const optimize = createOptimizer({
-    domains: ["some.domain.com"]
+    domains: ["localhost", "some.domain.com"]
 });
 
 app.get("/img-optimizer", async (req, res, next) => {
@@ -79,9 +79,21 @@ export function Page() {
 }
 ```
 
-createOptimizer options:
-- <b>cacheSizeMb?: number</b><br> img-optimizer caches the compressed images. This option sets the upper limit of the cache size in megabytes.
+### Usage with build tools (webpack, vite):
+This library requires the Sharp native dependecies to be present at runtime. There are utilities for both webpack and vite that handle this for you.
+
+- [Vite example](https://github.com/nitedani/vite-plugin-standalone/tree/main/examples/sharp)
+
+- [Webpack](https://github.com/vercel/webpack-asset-relocator-loader)
+
+
+
+
+createOptimizer options (a given array replaces the default one):
+- <b>load?: (src, etag) => { etag, data } | { etag } | null</b><br> reads the image at the URL's pathname `src`, and makes every request it serves private (see [Private images](#private-images)). `etag` is the one the cache holds, or `undefined`. Return `{ etag, data }` with an `etag` that changes whenever the image does and holds no `"` (e.g. its S3 ETag without the quotes), just `{ etag }` when the given one is still current, or `null` for a 404. A `load` passed to `optimize({ url, headers, load })` reads that request's image instead.
+- <b>cacheSizeMb?: number</b><br> img-optimizer caches each image with the compressed versions made from it. This option sets the upper limit of the cache size in megabytes; the least recently used images are dropped first, and an image larger than the whole cache is not kept. default: 50
 - <b>sizes?: number[]</b><br> img-optimizer can be restricted to only serve specific sizes(width). If the size is not allowed, a 400 bad response will be returned. default: [360, 640, 1024, 1280, 1600, 1920, 2560, 3840]
+- <b>qualities?: readonly number[]</b><br> `?quality=` values (1-100) served as asked. Any other quality is served at the format's own. default: none
 - <b>formats?: Format[]</b><br> default: [
       {
         format: 'avif',
@@ -92,4 +104,35 @@ createOptimizer options:
         quality: 65
       }
     ]
-- <b>domains?: string[] | true</b><br> the domains configuration can be used to provide a list of allowed hostnames for external images. Setting it to true removes the restriction.
+- <b>domains?: string[] | true</b><br> the domains configuration can be used to provide a list of allowed hostnames for external images; `example.com` also allows its subdomains, such as `cdn.example.com`. Setting it to true removes the restriction. A path such as `/test-8k.jpg` is checked as the request's own host. default: ['localhost']
+
+### Private images
+
+For images that only some users may see, check access in your own route (here in a `requirePhotoAccess` middleware), and give the optimizer a `load` that reads the image from your storage:
+```ts
+import { createOptimizer } from "img-optimizer/server";
+
+// `src` is the request's pathname, e.g. /photos/5/image.
+const optimizePhoto = createOptimizer({
+  load: (src, etag) => loadPhoto(src, etag),
+});
+
+app.get("/photos/:id/image", requirePhotoAccess, async (req, res) => {
+  const { body, status, headers } = await optimizePhoto({
+    url: req.originalUrl,
+    headers: req.headers,
+  });
+  res.status(status).header(headers).send(body);
+});
+```
+```html
+<img src="/photos/5/image?size=640" />
+```
+If earlier middleware such as `cors({ origin: true })` sets `Vary`, merge `headers.Vary` with `res.vary(Vary)` instead of overwriting it (400, 404 and 500 answers have no `Vary`):
+`const { Vary, ...rest } = headers; if (Vary) res.vary(Vary); res.status(status).header(rest).send(body);`
+
+Two rules keep a private image private:
+- Within one optimizer, each pathname must name the same image for everyone allowed to see it: use `/photos/5/image`, not `/photos/me/image`.
+- If the same server also serves the public `/img-optimizer` route, give that route's optimizer a `loadStaticAsset` that only reads your public assets; without it, the public route fetches local paths over localhost with the caller's `Cookie` header and could cache a private image publicly.
+
+Images and 304s carry an `ETag` and `Cache-Control: private, no-cache`, and a request whose `If-None-Match` matches that `ETag` gets a 304 with `body: null`. Adding `&v=<etag>`, with the `etag` your `load` returns, to the URL lets the browser keep the image for a day. 400, 404 and 500 answers carry `private, no-store`. A `load` that throws, or bytes that are no image, answer 500 and are logged with `console.error`. An image narrower than `size` is returned at its own width instead of redirecting.

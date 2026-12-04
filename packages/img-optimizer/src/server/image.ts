@@ -1,165 +1,77 @@
 import sharp from 'sharp';
-import { StaticAssetLoader } from './types.js';
-import { loadBuffer } from './utils.js';
-export class SizeError extends Error {
-  constructor() {
-    super();
-    this.name = 'SizeError';
-  }
-}
+import { Format, ImageBytes } from './types.js';
 
+// EXIF orientations 5–8 rotate the image by 90° or 270°, swapping width and height.
+const EXIF_TRANSPOSED_ORIENTATION = 5;
+
+/** One validated source image at one etag, and the resized variants encoded from it. */
 export class OptimizedImage {
-  src: string;
+  private totalBytes: number;
+  private readonly variants = new Map<string, Promise<Buffer>>();
 
-  // set in initialize
-  originalData!: Buffer;
-  originalSize!: number;
-  sharpInstance!: sharp.Sharp;
-
-  initializingPromise?: Promise<void>;
-
-  allowedSizes: Set<number>;
-  sizesWebp: Map<number, Buffer> = new Map();
-  sizesAvif: Map<number, Buffer> = new Map();
-  lastAccess = Date.now();
-
-  constructor({ src, sizes }: { src: string; sizes?: number[] }) {
-    this.src = src;
-    this.allowedSizes = new Set(sizes);
+  private constructor(
+    readonly etag: string,
+    private readonly upright: sharp.Sharp,
+    /** Upright width in pixels after EXIF orientation is applied. */
+    readonly width: number,
+    initialBytes: number
+  ) {
+    this.totalBytes = initialBytes;
   }
 
-  async getSize({
-    size,
-    format,
-    quality,
-  }: {
-    size: number;
-    format: 'webp' | 'avif';
-    quality: number;
-  }) {
-    switch (format) {
-      case 'avif':
-        if (this.sizesAvif.has(size)) {
-          return { data: this.sizesAvif.get(size)!, redirectTo: null };
-        }
-        break;
-      case 'webp':
-        if (this.sizesWebp.has(size)) {
-          return { data: this.sizesWebp.get(size)!, redirectTo: null };
-        }
-        break;
-      default:
-        throw new Error('Invalid format');
+  /** Decodes metadata once to validate the bytes and determine the upright width. */
+  static async open(data: ImageBytes, etag = ''): Promise<OptimizedImage> {
+    const buffer = data instanceof ArrayBuffer ? Buffer.from(data) : data;
+    const upright = sharp(buffer).rotate();
+    const { width, height, orientation = 1 } = await upright.metadata();
+    const uprightWidth =
+      orientation >= EXIF_TRANSPOSED_ORIENTATION ? height : width;
+    if (!uprightWidth) {
+      throw new Error('Image dimensions are missing');
     }
-
-    if (!this.initializingPromise) {
-      throw new Error('Image not initialized');
-    }
-
-    await this.initializingPromise;
-
-    if (!this.allowedSizes.has(size)) {
-      throw new SizeError();
-    }
-
-    const newSize = size;
-    // if (newSize < 400) {
-    //   newSize += 100;
-    // }
-
-    if (newSize > this.originalSize) {
-      return {
-        redirectTo: this.originalSize,
-        data: null,
-      };
-    }
-
-    let img: sharp.Sharp;
-    switch (format) {
-      case 'avif':
-        img = this.sharpInstance.clone().avif({
-          quality,
-        });
-        break;
-      case 'webp':
-        img = this.sharpInstance.clone().webp({
-          quality,
-        });
-        break;
-      default:
-        throw new Error('Invalid format');
-    }
-
-    if (newSize < this.originalSize) {
-      img.resize(newSize, undefined, { fit: 'inside' });
-    }
-
-    const data = await img.toBuffer();
-
-    // if (newSize < this.originalSize) {
-    //   console.debug(
-    //     `generated size ${this.originalSize} -> ${newSize}, ${(
-    //       this.originalData.byteLength / 1024
-    //     ).toFixed()}kb -> ${(data.byteLength / 1024).toFixed()}kb`
-    //   );
-    // } else {
-    //   console.debug(
-    //     `compressed original size ${this.originalSize}, ${(
-    //       this.originalData.byteLength / 1024
-    //     ).toFixed()}kb -> ${(data.byteLength / 1024).toFixed()}kb`
-    //   );
-    // }
-
-    switch (format) {
-      case 'avif':
-        this.sizesAvif.set(size, data);
-        break;
-      case 'webp':
-        this.sizesWebp.set(size, data);
-        break;
-      default:
-        throw new Error('Invalid format');
-    }
-
-    return { data, redirectTo: null };
+    return new OptimizedImage(etag, upright, uprightWidth, buffer.byteLength);
   }
 
-  initialize({
-    headers,
-    loadStaticAsset,
-    port,
-  }: {
-    headers: Record<string, string>;
-    loadStaticAsset?: StaticAssetLoader;
-    port?: number;
-  }) {
-    if (this.initializingPromise) {
-      return this.initializingPromise;
-    }
-    this.initializingPromise = (async () => {
-      const buffer = await loadBuffer({
-        src: this.src,
-        headers,
-        loadStaticAsset,
-        port,
-      });
-      this.originalData = buffer;
-      this.sharpInstance = sharp(buffer);
-      this.originalSize = (await this.sharpInstance.metadata()).width ?? 0;
-      this.allowedSizes.add(this.originalSize);
-    })();
-    return this.initializingPromise;
+  /** Total memory held by this image: the source bytes plus every encoded variant. */
+  get bytes(): number {
+    return this.totalBytes;
   }
 
-  getCacheSize() {
-    let size = this.originalData?.length ?? 0;
-    for (const buffer of this.sizesWebp.values()) {
-      size += buffer.length;
-    }
-    for (const buffer of this.sizesAvif.values()) {
-      size += buffer.length;
+  /** Encodes and caches one variant without upscaling; failed encodes are not cached. */
+  encode(
+    format: Format['format'],
+    width: number,
+    quality: number
+  ): Promise<Buffer> {
+    const key = `${format}-${width}-${quality}`;
+    const cached = this.variants.get(key);
+    if (cached) {
+      return cached;
     }
 
-    return size || 1;
+    const pending = this.renderVariant(format, width, quality).then(
+      buffer => {
+        this.totalBytes += buffer.byteLength;
+        return buffer;
+      },
+      error => {
+        this.variants.delete(key);
+        throw error;
+      }
+    );
+    this.variants.set(key, pending);
+    return pending;
+  }
+
+  private renderVariant(
+    format: Format['format'],
+    width: number,
+    quality: number
+  ): Promise<Buffer> {
+    return this.upright
+      .clone()
+      .resize({ width, withoutEnlargement: true })
+      [format]({ quality })
+      .toBuffer();
   }
 }

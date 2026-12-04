@@ -15,6 +15,8 @@
     "esModuleInterop": true,
     "declaration": true,
     "moduleResolution": "Node",
+    // got 14 publishes its types only through package exports, which this resolution does not read.
+    "paths": { "got": ["../node_modules/got/dist/source/index.d.ts"] },
     "skipLibCheck": true,
     "noImplicitAny": false,
     "strictNullChecks": true,

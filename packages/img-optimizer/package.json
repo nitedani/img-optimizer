@@ -12,7 +12,8 @@
     "url": "https://github.com/nitedani/img-optimizer"
   },
   "scripts": {
-    "build": "rimraf lib && tsc -b"
+    "build": "rimraf lib && tsc -b",
+    "test": "tsc -b && node --test test/*.test.mjs"
   },
   "exports": {
     ".": "./lib/index.js",
@@ -35,9 +36,11 @@
   "files": [
     "lib"
   ],
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
-    "defu": "^6.1.0",
-    "got": "^12.5.3",
+    "got": "^14.6.6",
     "sharp": "^0.31.2"
   },
   "prettier": {

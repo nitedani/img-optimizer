@@ -1,42 +1,135 @@
 import { OptimizedImage } from './image.js';
+import { Format, ImageBytes, LoadedImage } from './types.js';
 
+export type RevalidateLoader = (
+  etag?: string
+) => LoadedImage | null | Promise<LoadedImage | null>;
+
+/** LRU cache of decoded source images and their variants, bounded by total memory. */
 export class ImageCache {
-  maxSize: number;
-  cache: Map<string, OptimizedImage> = new Map();
+  private readonly entries = new Map<string, OptimizedImage>();
+  private readonly inFlightLoads = new Map<string, Promise<OptimizedImage>>();
+  private readonly inFlightRevalidations = new Map<
+    string,
+    Promise<OptimizedImage | null>
+  >();
 
-  constructor({ cacheSizeMb }: { cacheSizeMb: number }) {
-    this.maxSize = cacheSizeMb * 1024 * 1024;
+  constructor(private readonly maxBytes: number) {}
+
+  /** Returns a cached immutable image, or coalesces concurrent reads for the same key. */
+  getOrLoad(
+    key: string,
+    readBytes: () => ImageBytes | Promise<ImageBytes>
+  ): Promise<OptimizedImage> {
+    const cached = this.touch(key);
+    if (cached) {
+      return Promise.resolve(cached);
+    }
+
+    return this.coalesce(this.inFlightLoads, key, async () => {
+      const image = await OptimizedImage.open(await readBytes());
+      this.store(key, image);
+      return image;
+    });
   }
 
-  get(key: string) {
-    const val = this.cache.get(key);
-    if (val) {
-      val.lastAccess = Date.now();
-    }
-    return val;
+  /** Coalesces concurrent revalidations for a mutable image identified by its etag. */
+  revalidate(
+    key: string,
+    read: RevalidateLoader
+  ): Promise<OptimizedImage | null> {
+    return this.coalesce(this.inFlightRevalidations, key, async () => {
+      const cached = this.touch(key);
+      const loaded = await read(cached?.etag);
+      if (!loaded) {
+        this.entries.delete(key);
+        return null;
+      }
+      if (cached && loaded.etag === cached.etag) {
+        return cached;
+      }
+      if (!loaded.data) {
+        throw new Error(`load returned no data for ${key}`);
+      }
+      const image = await OptimizedImage.open(loaded.data, loaded.etag);
+      this.store(key, image);
+      return image;
+    });
   }
-  set(key: string, value: OptimizedImage) {
-    if (this.sweep() < this.maxSize) {
-      this.cache.set(key, value);
+
+  /** Encodes one variant, enforcing the byte budget and evicting images that fail to decode. */
+  async encode(
+    key: string,
+    image: OptimizedImage,
+    format: Format['format'],
+    width: number,
+    quality: number
+  ): Promise<Buffer> {
+    try {
+      const buffer = await image.encode(format, width, quality);
+      this.trim();
+      return buffer;
+    } catch (error) {
+      this.deleteIfSame(key, image);
+      throw error;
     }
   }
-  sweep() {
-    let size = 0;
-    for (const image of this.cache.values()) {
-      size += image.getCacheSize();
+
+  private coalesce<T>(
+    pending: Map<string, Promise<T>>,
+    key: string,
+    run: () => Promise<T>
+  ): Promise<T> {
+    const existing = pending.get(key);
+    if (existing) {
+      return existing;
     }
-    if (size > this.maxSize) {
-      const sorted = [...this.cache.entries()]
-        .filter(([, image]) => image.lastAccess < Date.now() - 1000)
-        .sort(([, a], [, b]) => a.lastAccess - b.lastAccess);
-      for (const [key, image] of sorted) {
-        if (size <= this.maxSize) {
-          break;
-        }
-        size -= image.getCacheSize();
-        this.cache.delete(key);
+    const promise = run().finally(() => {
+      pending.delete(key);
+    });
+    pending.set(key, promise);
+    return promise;
+  }
+
+  private touch(key: string): OptimizedImage | undefined {
+    const image = this.entries.get(key);
+    if (image) {
+      this.entries.delete(key);
+      this.entries.set(key, image);
+    }
+    return image;
+  }
+
+  private store(key: string, image: OptimizedImage): void {
+    this.entries.delete(key);
+    this.entries.set(key, image);
+    this.trim();
+  }
+
+  private deleteIfSame(key: string, image: OptimizedImage): void {
+    if (this.entries.get(key) === image) {
+      this.entries.delete(key);
+    }
+  }
+
+  private trim(): void {
+    let totalBytes = 0;
+    for (const [key, image] of this.entries) {
+      // Drop oversized images alone so they do not evict the rest of the cache.
+      if (image.bytes > this.maxBytes) {
+        this.entries.delete(key);
+      } else {
+        totalBytes += image.bytes;
       }
     }
-    return size;
+
+    // Map preserves insertion order, so the least recently used entries are evicted first.
+    for (const [key, image] of this.entries) {
+      if (totalBytes <= this.maxBytes) {
+        return;
+      }
+      totalBytes -= image.bytes;
+      this.entries.delete(key);
+    }
   }
 }
