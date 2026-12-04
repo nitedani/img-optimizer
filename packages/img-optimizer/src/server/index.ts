@@ -60,9 +60,7 @@ export const createOptimizer = ({
     if (loaded.etag.includes('"')) {
       throw new Error(`load returned an etag with a quote for ${key}`);
     }
-    const image = new OptimizedImage(loaded.etag, loaded.data);
-    // Only an image sharp can read is kept: data it cannot read is read again next time.
-    await image.width();
+    const image = await OptimizedImage.open(loaded.data, loaded.etag);
     cache.set(key, image);
     return image;
   };
@@ -178,7 +176,7 @@ export const createOptimizer = ({
         cacheHeaders['X-Content-Type-Options'] = 'nosniff';
       } else {
         // A public image is also served at its own width, where a wider request is sent.
-        const own = await image.width();
+        const own = image.width;
         if (!listed && width !== own) {
           return text(400, BAD_REQUEST);
         }
@@ -196,7 +194,7 @@ export const createOptimizer = ({
       }
 
       const body = await image
-        .variant(format, width, quality)
+        .encode(format, width, quality)
         .catch((error: unknown) => {
           // Data sharp could open but not decode is read again next time.
           cache.delete(key, image);
